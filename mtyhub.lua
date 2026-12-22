@@ -574,12 +574,11 @@ function ToggleAntiAim()
             player.Character.Humanoid.AutoRotate = false 
         end
         if connections.antiAim then connections.antiAim:Disconnect() end
+        local mode = guiSettings.AntiAimMode or "Spin"
         connections.antiAim = RunService.Heartbeat:Connect(function()
             pcall(function()
                 if not toggles.antiAim or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
                 local root = player.Character.HumanoidRootPart
-                local mode = guiSettings.AntiAimMode or "Spin"
-                
                 if mode == "Spin" then 
                     root.AssemblyAngularVelocity = Vector3.new(0, 65, 0)
                 elseif mode == "Backwards" then 
@@ -3254,8 +3253,8 @@ end)
 -- ============================================================================
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 233, 0, 167)
-mainFrame.Position = UDim2.new(0.5, -117, 0.5, -84)
+mainFrame.Size = UDim2.new(0, 300, 0, 220)
+mainFrame.Position = UDim2.new(0.5, -150, 0.5, -110)
 mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 mainFrame.BorderSizePixel = 1
 mainFrame.BorderColor3 = guiSettings.BorderColor
@@ -3283,8 +3282,8 @@ title.TextXAlignment = Enum.TextXAlignment.Center
 title.Parent = titleFrame
 
 local tabs = {}
-local tabNames = {"VIS", "CMB", "MOV", "MM2", "GG"}
-for i = 1, 5 do
+local tabNames = {"VIS", "CMB", "MOV", "MM2", "GG", "UI"}
+for i = 1, 6 do
     local tab = Instance.new("TextButton")
     tab.Size = UDim2.new(0, 34, 0, 18)
     tab.Position = UDim2.new(0, 5, 0, 28 + (i-1) * 22)
@@ -3318,8 +3317,8 @@ local function createScrollingFrame(parent, posX, posY, width, height)
 end
 
 local scrolls = {}
-for i = 1, 5 do
-    local sc = createScrollingFrame(mainFrame, 50, 28, 173, 118)
+for i = 1, 6 do
+    local sc = createScrollingFrame(mainFrame, 50, 28, 243, 168)
     if i > 1 then sc.Visible = false end
     scrolls[i] = sc
 end
@@ -3341,9 +3340,16 @@ local function createToggleButton(parent, text, toggleFunc, x, y)
     btn.MouseButton1Click:Connect(function()
         toggleFunc()
         local key = text:gsub("%s+", ""):lower()
-        if toggles[key] ~= nil then
-            btn.BackgroundColor3 = toggles[key] and guiSettings.OnColor or guiSettings.OffColor
-            btn.Text = text .. (toggles[key] and " ON" or " OFF")
+        local actualKey = nil
+        for toggleKey in pairs(toggles) do
+            if toggleKey:lower() == key then
+                actualKey = toggleKey
+                break
+            end
+        end
+        if actualKey then
+            btn.BackgroundColor3 = toggles[actualKey] and guiSettings.OnColor or guiSettings.OffColor
+            btn.Text = text .. (toggles[actualKey] and " ON" or " OFF")
         end
     end)
     return btn
@@ -3541,17 +3547,138 @@ end
 
 for i, tab in ipairs(tabs) do
     tab.MouseButton1Click:Connect(function()
-        for j = 1, 5 do
+        for j = 1, 6 do
             scrolls[j].Visible = (j == i)
         end
     end)
 end
 
+-- ============================================================================
+-- UI SETTINGS (appearance only; does not change game mechanics)
+-- ============================================================================
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = 1
+uiScale.Parent = mainFrame
+
+local uiPrefs = {
+    fontIndex = 1,
+    fonts = {Enum.Font.Gotham, Enum.Font.GothamBold, Enum.Font.Code, Enum.Font.SourceSans, Enum.Font.Fantasy},
+    textSize = 6,
+    opacity = 0,
+    corner = 4,
+    scale = 1,
+    compact = false,
+    accentIndex = 1,
+    accents = {Color3.fromRGB(150, 0, 255), Color3.fromRGB(0, 170, 255), Color3.fromRGB(0, 200, 130), Color3.fromRGB(255, 90, 120), Color3.fromRGB(255, 170, 0)},
+    accentNames = {"Violet", "Blue", "Green", "Pink", "Amber"},
+    showTitle = true,
+    showFooter = true,
+    animations = true,
+    highContrast = false,
+}
+
+local function applyUiPrefs()
+    local accent = uiPrefs.accents[uiPrefs.accentIndex]
+    guiSettings.BorderColor = accent
+    guiSettings.OnColor = accent
+    mainFrame.BorderColor3 = accent
+    titleFrame.BorderColor3 = accent
+    title.TextColor3 = accent
+    cubeButton.BorderColor3 = accent
+    cubeButton.TextColor3 = accent
+    for _, obj in ipairs(mainFrame:GetDescendants()) do
+        if obj:IsA("GuiObject") then
+            if obj:IsA("TextButton") or obj:IsA("TextLabel") or obj:IsA("TextBox") then
+                obj.Font = uiPrefs.fonts[uiPrefs.fontIndex]
+                obj.TextSize = uiPrefs.textSize
+                if obj:IsA("TextButton") and obj ~= hideButton then
+                    obj.BackgroundTransparency = uiPrefs.opacity
+                    obj.BorderColor3 = accent
+                end
+                if uiPrefs.highContrast then
+                    obj.TextColor3 = Color3.new(1, 1, 1)
+                end
+            elseif obj:IsA("ScrollingFrame") then
+                obj.ScrollBarImageColor3 = accent
+                obj.BackgroundTransparency = uiPrefs.opacity
+                obj.BorderColor3 = accent
+            elseif obj:IsA("Frame") then
+                obj.BorderColor3 = accent
+                if obj ~= mainFrame then obj.BackgroundTransparency = uiPrefs.opacity end
+            end
+        end
+    end
+    uiScale.Scale = uiPrefs.scale
+    titleFrame.Visible = uiPrefs.showTitle
+    if nameFrame then nameFrame.Visible = uiPrefs.showFooter end
+    if skinFrame then skinFrame.Visible = uiPrefs.showFooter end
+    if hideButton then hideButton.Visible = uiPrefs.showFooter end
+    for _, cornerObj in ipairs(mainFrame:GetDescendants()) do
+        if cornerObj:IsA("UICorner") then cornerObj.CornerRadius = UDim.new(0, uiPrefs.corner) end
+    end
+    for _, child in ipairs(mainFrame:GetDescendants()) do
+        if child:IsA("TextButton") and child.Parent:IsA("ScrollingFrame") and child.Parent ~= scrolls[6] then
+            child.Size = uiPrefs.compact and UDim2.new(0, 73, 0, 22) or UDim2.new(0, 73, 0, 27)
+        end
+    end
+end
+
+local uiSettingsButtons = {}
+local function addUiSetting(label, getter, action)
+    table.insert(uiSettingsButtons, {label = label, getter = getter, action = action})
+end
+
+addUiSetting("Font", function() return uiPrefs.fontIndex end, function() uiPrefs.fontIndex = uiPrefs.fontIndex % #uiPrefs.fonts + 1 end)
+addUiSetting("Text size", function() return uiPrefs.textSize end, function() uiPrefs.textSize = uiPrefs.textSize >= 12 and 5 or uiPrefs.textSize + 1 end)
+addUiSetting("Accent", function() return uiPrefs.accentNames[uiPrefs.accentIndex] end, function() uiPrefs.accentIndex = uiPrefs.accentIndex % #uiPrefs.accents + 1 end)
+addUiSetting("Opacity", function() return math.floor(uiPrefs.opacity * 100) .. "%" end, function() uiPrefs.opacity = uiPrefs.opacity >= 0.4 and 0 or uiPrefs.opacity + 0.1 end)
+addUiSetting("Scale", function() return string.format("%.1fx", uiPrefs.scale) end, function() uiPrefs.scale = uiPrefs.scale >= 1.4 and 0.8 or uiPrefs.scale + 0.1 end)
+addUiSetting("Compact buttons", function() return uiPrefs.compact and "ON" or "OFF" end, function() uiPrefs.compact = not uiPrefs.compact end)
+addUiSetting("Title", function() return uiPrefs.showTitle and "ON" or "OFF" end, function() uiPrefs.showTitle = not uiPrefs.showTitle end)
+addUiSetting("Footer", function() return uiPrefs.showFooter and "ON" or "OFF" end, function() uiPrefs.showFooter = not uiPrefs.showFooter end)
+addUiSetting("Animations", function() return uiPrefs.animations and "ON" or "OFF" end, function() uiPrefs.animations = not uiPrefs.animations end)
+addUiSetting("High contrast", function() return uiPrefs.highContrast and "ON" or "OFF" end, function() uiPrefs.highContrast = not uiPrefs.highContrast end)
+addUiSetting("Corner radius", function() return uiPrefs.corner end, function() uiPrefs.corner = uiPrefs.corner >= 10 and 2 or uiPrefs.corner + 2 end)
+addUiSetting("Reset UI", function() return "DEFAULT" end, function()
+    uiPrefs.fontIndex, uiPrefs.textSize, uiPrefs.opacity = 1, 6, 0
+    uiPrefs.corner, uiPrefs.scale, uiPrefs.compact = 4, 1, false
+    uiPrefs.accentIndex, uiPrefs.showTitle, uiPrefs.showFooter = 1, true, true
+    uiPrefs.animations, uiPrefs.highContrast = true, false
+end)
+
+local function rebuildUiSettings()
+    for _, child in ipairs(scrolls[6]:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+    for i, entry in ipairs(uiSettingsButtons) do
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.new(0, 112, 0, 25)
+        b.Position = UDim2.new(0, 5 + ((i - 1) % 2) * 117, 0, 5 + math.floor((i - 1) / 2) * 31)
+        b.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
+        b.BorderSizePixel = 1
+        b.BorderColor3 = guiSettings.BorderColor
+        b.TextColor3 = guiSettings.TextColor
+        b.TextSize = uiPrefs.textSize
+        b.Font = uiPrefs.fonts[uiPrefs.fontIndex]
+        b.Text = entry.label .. ": " .. tostring(entry.getter())
+        b.Parent = scrolls[6]
+        b.MouseButton1Click:Connect(function()
+            entry.action()
+            rebuildUiSettings()
+            applyUiPrefs()
+        end)
+    end
+    local rows = math.ceil(#uiSettingsButtons / 2)
+    scrolls[6].CanvasSize = UDim2.new(0, 0, 0, rows * 31 + 8)
+end
+
+rebuildUiSettings()
+
 local playerName = player.Name
 
-local nameFrame = Instance.new("Frame")
+nameFrame = Instance.new("Frame")
 nameFrame.Size = UDim2.new(0, 70, 0, 15)
-nameFrame.Position = UDim2.new(0, 5, 0, 147)
+nameFrame.Position = UDim2.new(0, 5, 0, 200)
 nameFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 nameFrame.BorderSizePixel = 1
 nameFrame.BorderColor3 = guiSettings.BorderColor
@@ -3569,9 +3696,9 @@ nameLabel.Font = Enum.Font.GothamBold
 nameLabel.TextXAlignment = Enum.TextXAlignment.Center
 nameLabel.Parent = nameFrame
 
-local skinFrame = Instance.new("Frame")
+skinFrame = Instance.new("Frame")
 skinFrame.Size = UDim2.new(0, 15, 0, 15)
-skinFrame.Position = UDim2.new(0, 80, 0, 147)
+skinFrame.Position = UDim2.new(0, 80, 0, 200)
 skinFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
 skinFrame.BorderSizePixel = 1
 skinFrame.BorderColor3 = guiSettings.BorderColor
@@ -3586,9 +3713,9 @@ avatarImage.Image = Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailT
 avatarImage.Parent = skinFrame
 roundCorner(avatarImage, 3)
 
-local hideButton = Instance.new("TextButton")
+hideButton = Instance.new("TextButton")
 hideButton.Size = UDim2.new(0, 50, 0, 15)
-hideButton.Position = UDim2.new(1, -55, 0, 147)
+hideButton.Position = UDim2.new(1, -55, 0, 200)
 hideButton.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 hideButton.BorderSizePixel = 1
 hideButton.BorderColor3 = guiSettings.BorderColor
@@ -3600,7 +3727,7 @@ hideButton.AutoButtonColor = false
 hideButton.Parent = mainFrame
 roundCorner(hideButton, 3)
 
-local cubeButton = Instance.new("TextButton")
+cubeButton = Instance.new("TextButton")
 cubeButton.Size = UDim2.new(0, 50, 0, 50)
 cubeButton.Position = UDim2.new(0.5, -25, 0.5, -25)
 cubeButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -3666,7 +3793,7 @@ local nums = {"14.0", "100", "14.0", "5", "🏴"}
 for i = 1, 5 do
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(0, 20, 0, 11)
-    lbl.Position = UDim2.new(1, -(5 + (i-1) * 22), 0, 149)
+    lbl.Position = UDim2.new(1, -(5 + (i-1) * 22), 0, 202)
     lbl.BackgroundTransparency = 1
     lbl.Text = nums[i]
     lbl.TextColor3 = Color3.fromRGB(180, 180, 180)
@@ -3675,11 +3802,3 @@ for i = 1, 5 do
     lbl.TextXAlignment = Enum.TextXAlignment.Right
     lbl.Parent = mainFrame
 end
-
-print("🏴‍☠️ MTY GUI - ПОЛНАЯ ВЕРСИЯ ЗАГРУЖЕНА!")
-print("🏴‍☠️ 5 вкладок: VIS | CMB | MOV | MM2 | GG")
-print("🏴‍☠️ Вкладка GG содержит ВСЕ функции из Obsidian!")
-print("🏴‍☠️ Все ТВОИ функции работают без изменений!")
-print("🏴‍☠️ GUI не пропадает после смерти!")
-print("🏴‍☠️ Кубик с пиратом 🏴‍☠️ можно двигать!")
-Я хочу чтобы при запуске скрипта появлялось меню выбора из этих двух скриптов
