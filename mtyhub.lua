@@ -3270,31 +3270,92 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- 🏴‍☠️ ПОСТРОЕНИЕ GUI
+-- MTY TUBE • WORLD-SPACE 3D MENU (YouTube-inspired black/red theme)
+-- ============================================================================
+local tubeAccent = Color3.fromRGB(255, 0, 45)
+guiSettings.BorderColor = tubeAccent
+guiSettings.OnColor = tubeAccent
+
+local playerGui = player:WaitForChild("PlayerGui")
+local menuAnchor = Instance.new("Part")
+menuAnchor.Name = "MTY_TubeMenu_Anchor"
+menuAnchor.Size = Vector3.new(3.3, 2.5, 0.12)
+menuAnchor.Anchored = true
+menuAnchor.CanCollide = false
+menuAnchor.CanTouch = false
+menuAnchor.CanQuery = false
+menuAnchor.Transparency = 1
+menuAnchor.CastShadow = false
+menuAnchor.Parent = workspace
+
+local worldMenu = Instance.new("SurfaceGui")
+worldMenu.Name = "MTY_TubeWorldMenu"
+worldMenu.Adornee = menuAnchor
+worldMenu.Face = Enum.NormalId.Front
+worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+worldMenu.PixelsPerStud = 100
+worldMenu.AlwaysOnTop = true
+worldMenu.LightInfluence = 0
+worldMenu.Active = true
+worldMenu.Enabled = true
+worldMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+worldMenu.Parent = playerGui
+
+local initialCamera = workspace.CurrentCamera
+if initialCamera then
+    menuAnchor.CFrame = initialCamera.CFrame * CFrame.new(0, 0, -7) * CFrame.Angles(0, math.rad(180), 0)
+end
+
+local menuFollowConnection
+menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
+    if not menuAnchor or not menuAnchor.Parent then return end
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+    local target = camera.CFrame * CFrame.new(0, 0, -7) * CFrame.Angles(0, math.rad(180), 0)
+    -- Smooth follow, but keep the panel comfortably in front of the camera.
+    local alpha = 1 - math.exp(-12 * math.min(dt, 0.1))
+    menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
+end)
+
+gui.Destroying:Connect(function()
+    if menuFollowConnection then menuFollowConnection:Disconnect() end
+    if menuAnchor and menuAnchor.Parent then menuAnchor:Destroy() end
+end)
+
+-- ============================================================================
+-- MTY TUBE • BUILD MENU
 -- ============================================================================
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Size = UDim2.new(0, 330, 0, 250)
 mainFrame.Position = UDim2.new(0.5, -165, 0.5, -125)
-mainFrame.BackgroundColor3 = Color3.fromRGB(10, 12, 19)
+mainFrame.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
 mainFrame.BorderSizePixel = 0
 mainFrame.BorderColor3 = guiSettings.BorderColor
-mainFrame.Parent = gui
+mainFrame.Parent = worldMenu
 roundCorner(mainFrame, 12)
 local mainGlow = Instance.new("UIStroke")
 mainGlow.Thickness = 1.6
 mainGlow.Transparency = 0.08
 mainGlow.Color = guiSettings.BorderColor
 mainGlow.Parent = mainFrame
+local tubeTopLine = Instance.new("Frame")
+tubeTopLine.Name = "TubeTopAccent"
+tubeTopLine.Size = UDim2.new(1, -12, 0, 3)
+tubeTopLine.Position = UDim2.new(0, 6, 0, 1)
+tubeTopLine.BackgroundColor3 = tubeAccent
+tubeTopLine.BorderSizePixel = 0
+tubeTopLine.Parent = mainFrame
+roundCorner(tubeTopLine, 3)
 local mainGradient = Instance.new("UIGradient")
-mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(19, 20, 32)), ColorSequenceKeypoint.new(1, Color3.fromRGB(7, 8, 13))})
+mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(25, 8, 12)), ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 5, 7))})
 mainGradient.Rotation = 35
 mainGradient.Parent = mainFrame
 
 local titleFrame = Instance.new("Frame")
 titleFrame.Size = UDim2.new(0, 70, 0, 18)
 titleFrame.Position = UDim2.new(0, 5, 0, 4)
-titleFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+titleFrame.BackgroundColor3 = Color3.fromRGB(20, 5, 8)
 titleFrame.BorderSizePixel = 1
 titleFrame.BorderColor3 = guiSettings.BorderColor
 titleFrame.Parent = mainFrame
@@ -3304,8 +3365,8 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(0, 70, 0, 18)
 title.Position = UDim2.new(0, 0, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "🏴‍☠️ MTY GUI"
-title.TextColor3 = Color3.fromRGB(200, 200, 200)
+title.Text = "▶ MTY TUBE"
+title.TextColor3 = tubeAccent
 title.TextSize = 8
 title.Font = Enum.Font.GothamBold
 title.TextXAlignment = Enum.TextXAlignment.Center
@@ -3599,8 +3660,8 @@ local uiPrefs = {
     scale = 1,
     compact = false,
     accentIndex = 1,
-    accents = {Color3.fromRGB(150, 0, 255), Color3.fromRGB(0, 170, 255), Color3.fromRGB(0, 200, 130), Color3.fromRGB(255, 90, 120), Color3.fromRGB(255, 170, 0)},
-    accentNames = {"Violet", "Blue", "Green", "Pink", "Amber"},
+    accents = {Color3.fromRGB(255, 0, 45), Color3.fromRGB(0, 170, 255), Color3.fromRGB(0, 200, 130), Color3.fromRGB(255, 90, 120), Color3.fromRGB(255, 170, 0)},
+    accentNames = {"Tube Red", "Blue", "Green", "Pink", "Amber"},
     showTitle = true,
     showFooter = true,
     animations = true,
@@ -3772,12 +3833,12 @@ roundCorner(hideButton, 3)
 cubeButton = Instance.new("TextButton")
 cubeButton.Size = UDim2.new(0, 58, 0, 58)
 cubeButton.Position = UDim2.new(0.5, -25, 0.5, -25)
-cubeButton.BackgroundColor3 = Color3.fromRGB(10, 12, 19)
+cubeButton.BackgroundColor3 = Color3.fromRGB(12, 8, 10)
 cubeButton.BorderSizePixel = 0
 cubeButton.BorderColor3 = guiSettings.BorderColor
-cubeButton.Text = "M"
+cubeButton.Text = "▶"
 cubeButton.TextColor3 = guiSettings.BorderColor
-cubeButton.TextSize = 27
+cubeButton.TextSize = 23
 cubeButton.Font = Enum.Font.GothamBold
 cubeButton.AutoButtonColor = false
 cubeButton.Visible = false
@@ -3789,7 +3850,7 @@ emblemStroke.Thickness = 2
 emblemStroke.Color = guiSettings.BorderColor
 emblemStroke.Parent = cubeButton
 local emblemGradient = Instance.new("UIGradient")
-emblemGradient.Color = ColorSequence.new(Color3.fromRGB(20, 22, 34), Color3.fromRGB(5, 6, 12))
+emblemGradient.Color = ColorSequence.new(Color3.fromRGB(55, 5, 12), Color3.fromRGB(8, 5, 8))
 emblemGradient.Rotation = 45
 emblemGradient.Parent = cubeButton
 
@@ -3825,6 +3886,7 @@ cubeButton.MouseButton1Click:Connect(function()
     if not uiVisible then
         uiVisible = true
         mainFrame.Visible = true
+        worldMenu.Enabled = true
         cubeButton.Visible = false
         hideButton.Text = "СКРЫТЬ"
     end
@@ -3833,8 +3895,9 @@ end)
 local function toggleUI()
     uiVisible = not uiVisible
     mainFrame.Visible = uiVisible
+    worldMenu.Enabled = uiVisible
     cubeButton.Visible = not uiVisible
-    hideButton.Text = uiVisible and "СКРЫТЬ" or "🏴‍☠️"
+    hideButton.Text = uiVisible and "СКРЫТЬ" or "▶"
 end
 
 hideButton.MouseButton1Click:Connect(toggleUI)
