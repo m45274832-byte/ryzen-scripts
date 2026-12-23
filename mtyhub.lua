@@ -3338,6 +3338,17 @@ worldMenu.Enabled = true
 worldMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 worldMenu.Parent = playerGui
 
+-- In third person the same interface is shown as a regular screen GUI.
+-- The world-space SurfaceGui is reserved for first-person view only.
+local screenMenu = Instance.new("ScreenGui")
+screenMenu.Name = "MTY_TubeScreenFallback"
+screenMenu.ResetOnSpawn = false
+screenMenu.IgnoreGuiInset = true
+screenMenu.DisplayOrder = 9999
+screenMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenMenu.Enabled = false
+screenMenu.Parent = playerGui
+
 local function mtyCorner(object, radius)
     local c = Instance.new("UICorner")
     c.CornerRadius = UDim.new(0, radius or MTYTheme.corner)
@@ -3356,7 +3367,7 @@ end
 
 local root = Instance.new("Frame")
 root.Name = "MaterialYouRoot"
-root.Size = UDim2.fromScale(1, 1)
+root.Size = UDim2.fromOffset(900, 650)
 root.BackgroundColor3 = MTYTheme.background
 root.BackgroundTransparency = MTYTheme.transparency
 root.BorderSizePixel = 0
@@ -3484,7 +3495,7 @@ for i = 1, 6 do
     sc.ScrollBarThickness = 5
     sc.ScrollBarImageColor3 = MTYTheme.accents[MTYTheme.accentIndex]
     sc.CanvasSize = UDim2.new(0, 0, 0, 0)
-    sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sc.AutomaticCanvasSize = Enum.AutomaticSize.None
     sc.Visible = i == 1
     sc.Parent = content
     local grid = Instance.new("UIGridLayout")
@@ -3492,9 +3503,12 @@ for i = 1, 6 do
     grid.CellPadding = UDim2.fromOffset(12, 10)
     grid.SortOrder = Enum.SortOrder.LayoutOrder
     grid.Parent = sc
-    grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-        sc.CanvasSize = UDim2.new(0, 0, 0, grid.AbsoluteContentSize.Y + 12)
-    end)
+    local function updateScrollCanvas()
+        sc.CanvasSize = UDim2.new(0, 0, 0, math.max(sc.AbsoluteSize.Y, grid.AbsoluteContentSize.Y + 16))
+    end
+    grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateScrollCanvas)
+    sc:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScrollCanvas)
+    task.defer(updateScrollCanvas)
     scrolls[i] = sc
 end
 
@@ -3837,7 +3851,13 @@ addSetting("Акцентный цвет", function() return MTYTheme.accentNames
 addSetting("Шрифт", function() return tostring(MTYTheme.fonts[MTYTheme.fontIndex].Name) end, function() MTYTheme.fontIndex = MTYTheme.fontIndex % #MTYTheme.fonts + 1 end)
 addSetting("Размер текста +", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.min(25, MTYTheme.textSize + 1) end)
 addSetting("Размер текста -", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.max(10, MTYTheme.textSize - 1) end)
-addSetting("Масштаб панели", function() return string.format("%.1fx", MTYTheme.scale) end, function() MTYTheme.scale = MTYTheme.scale >= 1.2 and 0.8 or MTYTheme.scale + 0.1 end)
+addSetting("Увеличить панель (+)", function() return string.format("%.1fx", MTYTheme.scale) end, function()
+    -- No artificial upper cap: every activation increases the scale.
+    MTYTheme.scale = MTYTheme.scale + math.max(0.1, MTYTheme.scale * 0.1)
+end)
+addSetting("Уменьшить панель (-)", function() return string.format("%.1fx", MTYTheme.scale) end, function()
+    MTYTheme.scale = math.max(0.1, MTYTheme.scale - math.max(0.1, MTYTheme.scale * 0.1))
+end)
 addSetting("Скругление", function() return MTYTheme.corner end, function() MTYTheme.corner = MTYTheme.corner >= 28 and 10 or MTYTheme.corner + 3 end)
 addSetting("Прозрачность", function() return math.floor(MTYTheme.transparency * 100) .. "%" end, function() MTYTheme.transparency = MTYTheme.transparency >= 0.3 and 0 or MTYTheme.transparency + 0.05 end)
 addSetting("Компактный режим", function() return MTYTheme.compact and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.compact = not MTYTheme.compact end)
@@ -3896,7 +3916,11 @@ local function applyTheme()
             obj.CornerRadius = UDim.new(0, MTYTheme.corner)
         end
     end
-    menuAnchor.Size = Vector3.new(9.0, 6.5, 0.12)
+    -- Keep the physical panel and SurfaceGui canvas in the same proportion.
+    -- This prevents UIScale from cropping controls when the panel is enlarged.
+    local scale = math.max(0.1, MTYTheme.scale)
+    worldMenu.CanvasSize = Vector2.new(900 * scale, 650 * scale)
+    menuAnchor.Size = Vector3.new(9.0 * scale, 6.5 * scale, 0.12)
     for _, sc in ipairs(scrolls) do
         local grid = sc:FindFirstChildOfClass("UIGridLayout")
         if grid then
@@ -3915,7 +3939,7 @@ end
 
 local uiScale = Instance.new("UIScale")
 uiScale.Scale = MTYTheme.scale
-uiScale.Parent = mainPanel
+uiScale.Parent = root
 
 local settingsScroll = scrolls[6]
 local function rebuildSettings()
@@ -3995,7 +4019,42 @@ restoreButton.Activated:Connect(function()
     mainPanel.Visible = true
 end)
 
--- Keep the menu attached to the character root, never to CurrentCamera.
+-- World-space mode is used only in first person. In third person the same
+-- root frame is reparented to a ScreenGui, so camera zoom cannot resize or
+-- reposition the 3D panel.
+local function isFirstPerson()
+    if player.CameraMode == Enum.CameraMode.LockFirstPerson then return true end
+    local camera = workspace.CurrentCamera
+    local character = player.Character
+    local head = character and character:FindFirstChild("Head")
+    if not camera or not head then return false end
+    return (camera.CFrame.Position - head.Position).Magnitude <= 1.15
+end
+
+local function setMenuDisplayMode()
+    if not root or not root.Parent then return end
+    if isFirstPerson() then
+        if root.Parent ~= worldMenu then
+            root.Parent = worldMenu
+            root.AnchorPoint = Vector2.new(0, 0)
+            root.Position = UDim2.fromOffset(0, 0)
+            root.Size = UDim2.fromOffset(900, 650)
+        end
+        worldMenu.Enabled = true
+        screenMenu.Enabled = false
+    else
+        if root.Parent ~= screenMenu then
+            root.Parent = screenMenu
+            root.AnchorPoint = Vector2.new(0.5, 0.5)
+            root.Position = UDim2.fromScale(0.5, 0.5)
+            root.Size = UDim2.fromOffset(900, 650)
+        end
+        worldMenu.Enabled = false
+        screenMenu.Enabled = true
+    end
+end
+
+-- Keep the 3D panel attached to the character root, never to the camera.
 local menuFollowConnection
 local currentCharacterRoot = nil
 local function getCharacterRoot()
@@ -4025,6 +4084,7 @@ end)
 
 menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
     if not menuAnchor or not menuAnchor.Parent then return end
+    setMenuDisplayMode()
     if not currentCharacterRoot or not currentCharacterRoot.Parent then
         currentCharacterRoot = getCharacterRoot()
     end
@@ -4047,9 +4107,11 @@ local function cleanupMTYMenu()
     if characterAddedConnection then characterAddedConnection:Disconnect() end
     if menuAnchor and menuAnchor.Parent then menuAnchor:Destroy() end
     if worldMenu and worldMenu.Parent then worldMenu:Destroy() end
+    if screenMenu and screenMenu.Parent then screenMenu:Destroy() end
 end
 
 gui.Destroying:Connect(cleanupMTYMenu)
 
 applyTheme()
 setActiveTab(1)
+setMenuDisplayMode()
