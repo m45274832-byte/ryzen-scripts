@@ -3312,9 +3312,16 @@ if oldWorldMenu then oldWorldMenu:Destroy() end
 local oldAnchor = workspace:FindFirstChild("MTY_TubeMenu_Anchor")
 if oldAnchor then oldAnchor:Destroy() end
 
+-- The 3D panel uses a smaller physical footprint so it does not dominate the view.
+-- When minimized it becomes the compact rounded launcher tile from the earlier MTY build.
+local PANEL_WIDTH, PANEL_HEIGHT = 810, 585
+local COMPACT_SIZE = 96
+local SURFACE_PIXELS_PER_STUD = 192
+local menuCollapsed = false
+
 local menuAnchor = Instance.new("Part")
 menuAnchor.Name = "MTY_TubeMenu_Anchor"
-menuAnchor.Size = Vector3.new(8.1, 5.85, 0.12)
+menuAnchor.Size = Vector3.new(4.22, 3.05, 0.12)
 menuAnchor.Anchored = true
 menuAnchor.CanCollide = false
 menuAnchor.CanTouch = false
@@ -3329,8 +3336,8 @@ worldMenu.Name = "MTY_TubeWorldMenu"
 worldMenu.Adornee = menuAnchor
 worldMenu.Face = Enum.NormalId.Front
 worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-worldMenu.CanvasSize = Vector2.new(810, 585)
-worldMenu.PixelsPerStud = 100
+worldMenu.CanvasSize = Vector2.new(PANEL_WIDTH, PANEL_HEIGHT)
+worldMenu.PixelsPerStud = SURFACE_PIXELS_PER_STUD
 worldMenu.AlwaysOnTop = true
 worldMenu.LightInfluence = 0
 worldMenu.Active = true
@@ -3370,7 +3377,7 @@ end
 
 local root = Instance.new("Frame")
 root.Name = "MaterialYouRoot"
-root.Size = UDim2.fromOffset(810, 585)
+root.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
 root.BackgroundColor3 = MTYTheme.background
 root.BackgroundTransparency = MTYTheme.transparency
 root.BorderSizePixel = 0
@@ -4058,6 +4065,8 @@ end
 assert addedUiOptionCount == 100, "MTY: ожидалось ровно 100 новых UI-опций"
 -- ============================================================================
 
+local updateMenuDimensions
+
 local function applyTheme()
     local accent = MTYTheme.accents[MTYTheme.accentIndex]
     guiSettings.BorderColor = accent
@@ -4102,11 +4111,9 @@ local function applyTheme()
             obj.CornerRadius = UDim.new(0, MTYTheme.corner)
         end
     end
-    -- Keep the physical panel and SurfaceGui canvas in the same proportion.
-    -- This prevents UIScale from cropping controls when the panel is enlarged.
-    local scale = math.max(0.1, MTYTheme.scale)
-    worldMenu.CanvasSize = Vector2.new(810 * scale, 585 * scale)
-    menuAnchor.Size = Vector3.new(8.1 * scale, 5.85 * scale, 0.12)
+    -- Keep the world-space panel compact at normal distance and preserve the
+    -- small launcher dimensions while minimized.
+    updateMenuDimensions()
     for _, sc in ipairs(scrolls) do
         local grid = sc:FindFirstChildOfClass("UIGridLayout")
         if grid then
@@ -4126,6 +4133,15 @@ end
 local uiScale = Instance.new("UIScale")
 uiScale.Scale = MTYTheme.scale
 uiScale.Parent = root
+
+updateMenuDimensions = function()
+    local width = menuCollapsed and COMPACT_SIZE or PANEL_WIDTH
+    local height = menuCollapsed and COMPACT_SIZE or PANEL_HEIGHT
+    root.Size = UDim2.fromOffset(width, height)
+    local scale = math.max(0.1, MTYTheme.scale)
+    worldMenu.CanvasSize = Vector2.new(width * scale, height * scale)
+    menuAnchor.Size = Vector3.new((width * scale) / SURFACE_PIXELS_PER_STUD, (height * scale) / SURFACE_PIXELS_PER_STUD, 0.12)
+end
 
 local settingsScroll = scrolls[6]
 local function rebuildSettings()
@@ -4197,12 +4213,18 @@ mtyCorner(restoreButton, 28)
 mtyStroke(restoreButton, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.05)
 
 hideButton.Activated:Connect(function()
+    menuCollapsed = true
     mainPanel.Visible = false
     restoreButton.Visible = true
+    restoreButton.Text = "MTY"
+    restoreButton.TextSize = 20
+    updateMenuDimensions()
 end)
 restoreButton.Activated:Connect(function()
+    menuCollapsed = false
     restoreButton.Visible = false
     mainPanel.Visible = true
+    updateMenuDimensions()
 end)
 
 -- World-space mode is used only in first person. In third person the same
@@ -4224,7 +4246,7 @@ local function setMenuDisplayMode()
             root.Parent = worldMenu
             root.AnchorPoint = Vector2.new(0, 0)
             root.Position = UDim2.fromOffset(0, 0)
-            root.Size = UDim2.fromOffset(810, 585)
+            updateMenuDimensions()
         end
         worldMenu.Enabled = true
         screenMenu.Enabled = false
@@ -4233,7 +4255,7 @@ local function setMenuDisplayMode()
             root.Parent = screenMenu
             root.AnchorPoint = Vector2.new(0.5, 0.5)
             root.Position = UDim2.fromScale(0.5, 0.5)
-            root.Size = UDim2.fromOffset(810, 585)
+            updateMenuDimensions()
         end
         worldMenu.Enabled = false
         screenMenu.Enabled = true
@@ -4299,5 +4321,6 @@ end
 gui.Destroying:Connect(cleanupMTYMenu)
 
 applyTheme()
+updateMenuDimensions()
 setActiveTab(1)
 setMenuDisplayMode()
