@@ -24,7 +24,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "MTY_GUI"
 gui.ResetOnSpawn = false
 gui.Parent = player:WaitForChild("PlayerGui")
-
+en
 -- ============================================================================
 -- 🏴‍☠️ ПЕРЕМЕННЫЕ
 -- ============================================================================
