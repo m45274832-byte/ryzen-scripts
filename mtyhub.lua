@@ -3314,7 +3314,7 @@ if oldAnchor then oldAnchor:Destroy() end
 
 local menuAnchor = Instance.new("Part")
 menuAnchor.Name = "MTY_TubeMenu_Anchor"
-menuAnchor.Size = Vector3.new(9.0, 6.5, 0.12)
+menuAnchor.Size = Vector3.new(8.1, 5.85, 0.12)
 menuAnchor.Anchored = true
 menuAnchor.CanCollide = false
 menuAnchor.CanTouch = false
@@ -3329,7 +3329,7 @@ worldMenu.Name = "MTY_TubeWorldMenu"
 worldMenu.Adornee = menuAnchor
 worldMenu.Face = Enum.NormalId.Front
 worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-worldMenu.CanvasSize = Vector2.new(900, 650)
+worldMenu.CanvasSize = Vector2.new(810, 585)
 worldMenu.PixelsPerStud = 100
 worldMenu.AlwaysOnTop = true
 worldMenu.LightInfluence = 0
@@ -3350,9 +3350,12 @@ screenMenu.Enabled = false
 screenMenu.Parent = playerGui
 
 local function mtyCorner(object, radius)
-    local c = Instance.new("UICorner")
+    local c = object:FindFirstChildOfClass("UICorner")
+    if not c then
+        c = Instance.new("UICorner")
+        c.Parent = object
+    end
     c.CornerRadius = UDim.new(0, radius or MTYTheme.corner)
-    c.Parent = object
     return c
 end
 
@@ -3367,7 +3370,7 @@ end
 
 local root = Instance.new("Frame")
 root.Name = "MaterialYouRoot"
-root.Size = UDim2.fromOffset(900, 650)
+root.Size = UDim2.fromOffset(810, 585)
 root.BackgroundColor3 = MTYTheme.background
 root.BackgroundTransparency = MTYTheme.transparency
 root.BorderSizePixel = 0
@@ -3495,7 +3498,7 @@ for i = 1, 6 do
     sc.ScrollBarThickness = 5
     sc.ScrollBarImageColor3 = MTYTheme.accents[MTYTheme.accentIndex]
     sc.CanvasSize = UDim2.new(0, 0, 0, 0)
-    sc.AutomaticCanvasSize = Enum.AutomaticSize.None
+    sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
     sc.Visible = i == 1
     sc.Parent = content
     local grid = Instance.new("UIGridLayout")
@@ -3842,6 +3845,7 @@ for i, category in ipairs(categories) do
 end
 
 -- Material You appearance settings (appearance only).
+-- Base panel dimensions are 810x585 (10% smaller than the previous 900x650 layout).
 local settingDefinitions = {}
 local function addSetting(label, getter, action)
     table.insert(settingDefinitions, {label = label, getter = getter, action = action})
@@ -3876,6 +3880,184 @@ addSetting("Сбросить оформление", function() return "СБРО�
     MTYTheme.showPlayerInfo = true
 end)
 
+
+-- ============================================================================
+-- MTY v3 • 100 НОВЫХ РАБОЧИХ UI-ОПЦИЙ
+-- Только локальное оформление/управление интерфейсом. Игровые обработчики
+-- существующих категорий не изменяются.
+-- ============================================================================
+
+local MTYExtraPalette = {
+    {Color3.fromRGB(208, 188, 255), "Светлая лаванда"},
+    {Color3.fromRGB(180, 160, 255), "Фиолетовый"},
+    {Color3.fromRGB(145, 125, 220), "Глубокая сирень"},
+    {Color3.fromRGB(170, 205, 255), "Небесный"},
+    {Color3.fromRGB(120, 170, 245), "Синий"},
+    {Color3.fromRGB(130, 220, 220), "Бирюзовый"},
+    {Color3.fromRGB(135, 220, 180), "Мятный"},
+    {Color3.fromRGB(190, 235, 170), "Лаймовый"},
+    {Color3.fromRGB(255, 220, 145), "Янтарный"},
+    {Color3.fromRGB(255, 185, 130), "Персиковый"},
+    {Color3.fromRGB(255, 165, 185), "Розовый"},
+    {Color3.fromRGB(230, 160, 210), "Малиновый"},
+    {Color3.fromRGB(205, 180, 255), "Орхидея"},
+    {Color3.fromRGB(175, 190, 215), "Стальной"},
+    {Color3.fromRGB(220, 225, 235), "Серебряный"},
+    {Color3.fromRGB(150, 205, 190), "Морская пена"},
+    {Color3.fromRGB(235, 195, 160), "Песочный"},
+    {Color3.fromRGB(190, 205, 150), "Оливковый"},
+    {Color3.fromRGB(195, 175, 155), "Карамель"},
+    {Color3.fromRGB(245, 245, 250), "Монохром"},
+}
+for _, paletteEntry in ipairs(MTYExtraPalette) do
+    table.insert(MTYTheme.accents, paletteEntry[1])
+    table.insert(MTYTheme.accentNames, paletteEntry[2])
+end
+
+local addedUiOptionCount = 0
+local function addPresetSetting(label, getter, action)
+    addedUiOptionCount = addedUiOptionCount + 1
+    addSetting(label, getter, action)
+end
+
+-- 01–20: отдельные цветовые схемы.
+for i, paletteEntry in ipairs(MTYExtraPalette) do
+    local index = i + 5
+    addPresetSetting(string.format("Цветовая схема %02d • %s", i, paletteEntry[2]),
+        function() return MTYTheme.accentIndex == index and "АКТИВНА" or "Применить" end,
+        function() MTYTheme.accentIndex = index end)
+end
+
+-- 21–30: типографика.
+local fontPresets = {
+    {1, 15, "Gotham • компактный"}, {1, 17, "Gotham • стандарт"},
+    {2, 18, "Gotham Medium"}, {3, 18, "Gotham Bold"},
+    {4, 16, "Code • технический"}, {5, 17, "Source Sans"},
+    {1, 20, "Gotham • крупный"}, {2, 21, "Medium • крупный"},
+    {3, 22, "Bold • крупный"}, {5, 14, "Source Sans • малый"},
+}
+for i, preset in ipairs(fontPresets) do
+    local index = i
+    addPresetSetting("Шрифт-профиль " .. i .. " • " .. preset[3],
+        function() return MTYTheme.fontIndex == preset[1] and MTYTheme.textSize == preset[2] and "АКТИВЕН" or "Применить" end,
+        function() MTYTheme.fontIndex = preset[1]; MTYTheme.textSize = preset[2] end)
+end
+
+-- 31–40: готовые размеры панели (кнопки +/− по-прежнему работают дальше).
+local scalePresets = {0.65, 0.75, 0.85, 0.95, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50}
+for i, value in ipairs(scalePresets) do
+    local scaleValue = value
+    addPresetSetting(string.format("Размер панели %02d • %.2fx", i, scaleValue),
+        function() return math.abs(MTYTheme.scale - scaleValue) < 0.01 and "АКТИВЕН" or "Применить" end,
+        function() MTYTheme.scale = scaleValue end)
+end
+
+-- 41–50: скругление карточек и вкладок.
+local cornerPresets = {8, 10, 12, 14, 16, 18, 20, 22, 25, 28}
+for i, value in ipairs(cornerPresets) do
+    local cornerValue = value
+    addPresetSetting("Скругление " .. i .. " • " .. cornerValue .. " px",
+        function() return MTYTheme.corner == cornerValue and "АКТИВНО" or "Применить" end,
+        function() MTYTheme.corner = cornerValue end)
+end
+
+-- 51–60: уровни прозрачности фона.
+local transparencyPresets = {0, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21, 0.24, 0.27}
+for i, value in ipairs(transparencyPresets) do
+    local transparencyValue = value
+    addPresetSetting(string.format("Прозрачность %02d • %d%%", i, math.floor(value * 100)),
+        function() return math.abs(MTYTheme.transparency - transparencyValue) < 0.001 and "АКТИВНА" or "Применить" end,
+        function() MTYTheme.transparency = transparencyValue end)
+end
+
+-- 61–70: режимы плотности/контрастности интерфейса.
+local layoutPresets = {
+    {false, false, true, "Стандартный"}, {true, false, true, "Компактный"},
+    {false, true, true, "Высокий контраст"}, {true, true, true, "Компактный контраст"},
+    {false, false, false, "Без нижней подписи"}, {true, false, false, "Компактный без подписи"},
+    {false, true, false, "Контраст без подписи"}, {true, true, false, "Максимальная плотность"},
+    {false, false, true, "Свободная раскладка"}, {true, true, true, "Плотная раскладка"},
+}
+for i, preset in ipairs(layoutPresets) do
+    local item = preset
+    addPresetSetting("Режим интерфейса " .. i .. " • " .. item[4],
+        function()
+            return MTYTheme.compact == item[1] and MTYTheme.highContrast == item[2]
+                and MTYTheme.showPlayerInfo == item[3] and "АКТИВЕН" or "Применить"
+        end,
+        function()
+            MTYTheme.compact, MTYTheme.highContrast, MTYTheme.showPlayerInfo = item[1], item[2], item[3]
+        end)
+end
+
+-- 71–80: анимации, свечение и плавность переходов.
+local motionPresets = {
+    {false, false, 4, "Без анимаций"}, {true, false, 4, "Мягкие переходы"},
+    {true, true, 6, "Нежное свечение"}, {true, true, 10, "Стандарт"},
+    {true, true, 14, "Плавный"}, {true, true, 18, "Очень плавный"},
+    {false, true, 8, "Свечение без анимаций"}, {true, false, 12, "Без свечения"},
+    {false, false, 20, "Статичный интерфейс"}, {true, true, 22, "Максимальная плавность"},
+}
+for i, preset in ipairs(motionPresets) do
+    local item = preset
+    addPresetSetting("Анимация " .. i .. " • " .. item[4],
+        function()
+            return MTYTheme.animations == item[1] and MTYTheme.glow == item[2]
+                and MTYTheme.followSmoothness == item[3] and "АКТИВНА" or "Применить"
+        end,
+        function()
+            MTYTheme.animations, MTYTheme.glow, MTYTheme.followSmoothness = item[1], item[2], item[3]
+        end)
+end
+
+-- 81–90: положение world-space панели относительно персонажа.
+local followPresets = {
+    {3.0, 1.5}, {3.5, 1.8}, {4.0, 2.0}, {4.5, 2.2}, {5.0, 2.2},
+    {5.5, 2.4}, {6.0, 2.6}, {4.0, 1.2}, {4.0, 3.0}, {5.0, 3.2},
+}
+for i, preset in ipairs(followPresets) do
+    local item = preset
+    addPresetSetting(string.format("Положение панели %02d • %.1f / %.1f", i, item[1], item[2]),
+        function()
+            return MTYTheme.followDistance == item[1] and MTYTheme.followHeight == item[2] and "АКТИВНО" or "Применить"
+        end,
+        function() MTYTheme.followDistance, MTYTheme.followHeight = item[1], item[2] end)
+end
+
+-- 91–100: комплексные визуальные профили.
+local visualProfiles = {
+    {6, 1, 16, 0.00, 18, false, false, true, true, "Лаванда • стандарт"},
+    {7, 2, 18, 0.04, 20, false, false, true, true, "Небо • мягкий"},
+    {8, 3, 17, 0.08, 22, true, false, true, true, "Мята • компактный"},
+    {9, 1, 19, 0.00, 14, false, true, true, false, "Розовый • контраст"},
+    {10, 4, 17, 0.10, 18, false, false, false, true, "Янтарный • спокойный"},
+    {11, 5, 20, 0.06, 24, true, true, true, true, "Орхидея • плотный"},
+    {12, 2, 15, 0.12, 12, true, false, false, false, "Стальной • минимал"},
+    {13, 3, 21, 0.03, 26, false, true, true, true, "Морской • крупный"},
+    {14, 4, 18, 0.15, 16, true, true, false, true, "Карамель • ночной"},
+    {15, 1, 17, 0.00, 18, false, false, true, true, "Material You • классика"},
+}
+for i, preset in ipairs(visualProfiles) do
+    local item = preset
+    addPresetSetting("Визуальный профиль " .. i .. " • " .. item[10],
+        function() return "Применить профиль" end,
+        function()
+            MTYTheme.accentIndex = math.clamp(item[1], 1, #MTYTheme.accents)
+            MTYTheme.fontIndex = item[2]
+            MTYTheme.textSize = item[3]
+            MTYTheme.transparency = item[4]
+            MTYTheme.corner = item[5]
+            MTYTheme.compact = item[6]
+            MTYTheme.highContrast = item[7]
+            MTYTheme.animations = item[8]
+            MTYTheme.glow = item[9]
+        end)
+end
+
+-- Всего добавлено: 20 + 10 + 10 + 10 + 10 + 10 + 10 + 10 + 10 = 100 UI-опций.
+assert addedUiOptionCount == 100, "MTY: ожидалось ровно 100 новых UI-опций"
+-- ============================================================================
+
 local function applyTheme()
     local accent = MTYTheme.accents[MTYTheme.accentIndex]
     guiSettings.BorderColor = accent
@@ -3907,7 +4089,11 @@ local function applyTheme()
             if obj ~= titleLabel and obj ~= subtitle and obj ~= statusPill and obj ~= contentTitle and obj ~= contentHint then
                 obj.TextSize = math.max(10, MTYTheme.textSize - 2)
             end
-            if MTYTheme.highContrast then obj.TextColor3 = Color3.new(1, 1, 1) end
+            if MTYTheme.highContrast then
+                obj.TextColor3 = Color3.new(1, 1, 1)
+            elseif obj ~= titleLabel and obj ~= subtitle and obj ~= statusPill then
+                obj.TextColor3 = MTYTheme.text
+            end
         elseif obj:IsA("ScrollingFrame") then
             obj.ScrollBarImageColor3 = accent
         elseif obj:IsA("TextButton") then
@@ -3919,8 +4105,8 @@ local function applyTheme()
     -- Keep the physical panel and SurfaceGui canvas in the same proportion.
     -- This prevents UIScale from cropping controls when the panel is enlarged.
     local scale = math.max(0.1, MTYTheme.scale)
-    worldMenu.CanvasSize = Vector2.new(900 * scale, 650 * scale)
-    menuAnchor.Size = Vector3.new(9.0 * scale, 6.5 * scale, 0.12)
+    worldMenu.CanvasSize = Vector2.new(810 * scale, 585 * scale)
+    menuAnchor.Size = Vector3.new(8.1 * scale, 5.85 * scale, 0.12)
     for _, sc in ipairs(scrolls) do
         local grid = sc:FindFirstChildOfClass("UIGridLayout")
         if grid then
@@ -4038,7 +4224,7 @@ local function setMenuDisplayMode()
             root.Parent = worldMenu
             root.AnchorPoint = Vector2.new(0, 0)
             root.Position = UDim2.fromOffset(0, 0)
-            root.Size = UDim2.fromOffset(900, 650)
+            root.Size = UDim2.fromOffset(810, 585)
         end
         worldMenu.Enabled = true
         screenMenu.Enabled = false
@@ -4047,7 +4233,7 @@ local function setMenuDisplayMode()
             root.Parent = screenMenu
             root.AnchorPoint = Vector2.new(0.5, 0.5)
             root.Position = UDim2.fromScale(0.5, 0.5)
-            root.Size = UDim2.fromOffset(900, 650)
+            root.Size = UDim2.fromOffset(810, 585)
         end
         worldMenu.Enabled = false
         screenMenu.Enabled = true
