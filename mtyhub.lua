@@ -3341,7 +3341,7 @@ worldMenu.PixelsPerStud = SURFACE_PIXELS_PER_STUD
 worldMenu.AlwaysOnTop = true
 worldMenu.LightInfluence = 0
 worldMenu.Active = true
-worldMenu.Enabled = true
+worldMenu.Enabled = false
 worldMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 worldMenu.Parent = playerGui
 
@@ -3353,7 +3353,7 @@ screenMenu.ResetOnSpawn = false
 screenMenu.IgnoreGuiInset = true
 screenMenu.DisplayOrder = 9999
 screenMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenMenu.Enabled = false
+screenMenu.Enabled = true
 screenMenu.Parent = playerGui
 
 local function mtyCorner(object, radius)
@@ -3381,7 +3381,12 @@ root.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
 root.BackgroundColor3 = MTYTheme.background
 root.BackgroundTransparency = MTYTheme.transparency
 root.BorderSizePixel = 0
-root.Parent = worldMenu
+-- Start in the visible 2D fallback. The render loop switches to 3D only
+-- after first-person has been positively detected; this avoids a blank GUI
+-- during character/camera startup.
+root.Parent = screenMenu
+root.AnchorPoint = Vector2.new(0.5, 0.5)
+root.Position = UDim2.fromScale(0.5, 0.5)
 mtyCorner(root, 28)
 local rootStroke = mtyStroke(root, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.12)
 
@@ -3526,12 +3531,22 @@ local tabNames = {"ВИЗУАЛ", "БОЕВЫЕ", "ДВИЖЕНИЕ", "MM2", "OB
 local tabButtons = {}
 local activeTab = 1
 
+local activeUiTweens = setmetatable({}, {__mode = "k"})
 local function mtyTween(object, info, properties)
+    if not object or not object.Parent then return end
     if not MTYTheme.animations then
-        for k, v in pairs(properties) do object[k] = v end
+        for k, v in pairs(properties) do pcall(function() object[k] = v end) end
         return
     end
-    TweenService:Create(object, info, properties):Play()
+    local previous = activeUiTweens[object]
+    if previous then pcall(function() previous:Cancel() end) end
+    local ok, tween = pcall(function() return TweenService:Create(object, info, properties) end)
+    if ok and tween then
+        activeUiTweens[object] = tween
+        tween:Play()
+    else
+        for k, v in pairs(properties) do pcall(function() object[k] = v end) end
+    end
 end
 
 local function setActiveTab(index)
@@ -3563,6 +3578,12 @@ for i, name in ipairs(tabNames) do
     tab.Parent = sidebar
     mtyCorner(tab, 17)
     tab.Activated:Connect(function() setActiveTab(i) end)
+    tab.MouseEnter:Connect(function()
+        if i ~= activeTab then mtyTween(tab, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surface}) end
+    end)
+    tab.MouseLeave:Connect(function()
+        if i ~= activeTab then mtyTween(tab, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surfaceHigh}) end
+    end)
     tabButtons[i] = tab
 end
 
@@ -3679,6 +3700,12 @@ local function createActionCard(parent, data, order)
         indicator.BackgroundColor3 = enabled and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted
     end
 
+    button.MouseEnter:Connect(function()
+        mtyTween(button, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surface})
+    end)
+    button.MouseLeave:Connect(function()
+        mtyTween(button, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surfaceHigh})
+    end)
     button.Activated:Connect(function()
         local ok, err = pcall(data.func)
         if not ok then
@@ -4134,13 +4161,20 @@ local uiScale = Instance.new("UIScale")
 uiScale.Scale = MTYTheme.scale
 uiScale.Parent = root
 
-updateMenuDimensions = function()
+updateMenuDimensions = function(animate)
     local width = menuCollapsed and COMPACT_SIZE or PANEL_WIDTH
     local height = menuCollapsed and COMPACT_SIZE or PANEL_HEIGHT
-    root.Size = UDim2.fromOffset(width, height)
     local scale = math.max(0.1, MTYTheme.scale)
     worldMenu.CanvasSize = Vector2.new(width * scale, height * scale)
-    menuAnchor.Size = Vector3.new((width * scale) / SURFACE_PIXELS_PER_STUD, (height * scale) / SURFACE_PIXELS_PER_STUD, 0.12)
+    local targetSize = UDim2.fromOffset(width, height)
+    local targetAnchorSize = Vector3.new((width * scale) / SURFACE_PIXELS_PER_STUD, (height * scale) / SURFACE_PIXELS_PER_STUD, 0.12)
+    if animate and MTYTheme.animations then
+        mtyTween(root, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = targetSize})
+        mtyTween(menuAnchor, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = targetAnchorSize})
+    else
+        root.Size = targetSize
+        menuAnchor.Size = targetAnchorSize
+    end
 end
 
 local settingsScroll = scrolls[6]
@@ -4213,18 +4247,26 @@ mtyCorner(restoreButton, 28)
 mtyStroke(restoreButton, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.05)
 
 hideButton.Activated:Connect(function()
+    if menuCollapsed then return end
     menuCollapsed = true
-    mainPanel.Visible = false
     restoreButton.Visible = true
     restoreButton.Text = "MTY"
     restoreButton.TextSize = 20
-    updateMenuDimensions()
+    updateMenuDimensions(true)
+    if MTYTheme.animations then
+        task.delay(0.12, function()
+            if menuCollapsed and mainPanel and mainPanel.Parent then mainPanel.Visible = false end
+        end)
+    else
+        mainPanel.Visible = false
+    end
 end)
 restoreButton.Activated:Connect(function()
+    if not menuCollapsed then return end
     menuCollapsed = false
-    restoreButton.Visible = false
     mainPanel.Visible = true
-    updateMenuDimensions()
+    restoreButton.Visible = false
+    updateMenuDimensions(true)
 end)
 
 -- World-space mode is used only in first person. In third person the same
@@ -4239,26 +4281,29 @@ local function isFirstPerson()
     return (camera.CFrame.Position - head.Position).Magnitude <= 1.15
 end
 
+local lastDisplayMode = nil
 local function setMenuDisplayMode()
     if not root or not root.Parent then return end
-    if isFirstPerson() then
-        if root.Parent ~= worldMenu then
+    local firstPerson = false
+    local ok, result = pcall(isFirstPerson)
+    if ok then firstPerson = result == true end
+    local desiredMode = firstPerson and "world" or "screen"
+    if desiredMode ~= lastDisplayMode or root.Parent ~= (firstPerson and worldMenu or screenMenu) then
+        if firstPerson then
             root.Parent = worldMenu
             root.AnchorPoint = Vector2.new(0, 0)
             root.Position = UDim2.fromOffset(0, 0)
-            updateMenuDimensions()
-        end
-        worldMenu.Enabled = true
-        screenMenu.Enabled = false
-    else
-        if root.Parent ~= screenMenu then
+            worldMenu.Enabled = true
+            screenMenu.Enabled = false
+        else
             root.Parent = screenMenu
             root.AnchorPoint = Vector2.new(0.5, 0.5)
             root.Position = UDim2.fromScale(0.5, 0.5)
-            updateMenuDimensions()
+            worldMenu.Enabled = false
+            screenMenu.Enabled = true
         end
-        worldMenu.Enabled = false
-        screenMenu.Enabled = true
+        lastDisplayMode = desiredMode
+        updateMenuDimensions(false)
     end
 end
 
@@ -4292,22 +4337,24 @@ end)
 
 menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
     if not menuAnchor or not menuAnchor.Parent then return end
-    setMenuDisplayMode()
+    pcall(setMenuDisplayMode)
     if not currentCharacterRoot or not currentCharacterRoot.Parent then
         currentCharacterRoot = getCharacterRoot()
     end
     local characterRoot = currentCharacterRoot
     if not characterRoot then
-        statusPill.Text = "●  НЕТ ПЕРСОНАЖА"
+        pcall(function() statusPill.Text = "●  НЕТ ПЕРСОНАЖА" end)
         return
     end
-    statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
-    local rootPosition = characterRoot.Position
-    local forward = characterRoot.CFrame.LookVector
-    local panelPosition = rootPosition + forward * MTYTheme.followDistance + Vector3.new(0, MTYTheme.followHeight, 0)
-    local target = CFrame.lookAt(panelPosition, rootPosition + Vector3.new(0, 1.2, 0))
-    local alpha = 1 - math.exp(-MTYTheme.followSmoothness * math.min(dt, 0.1))
-    menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
+    pcall(function()
+        statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
+        local rootPosition = characterRoot.Position
+        local forward = characterRoot.CFrame.LookVector
+        local panelPosition = rootPosition + forward * MTYTheme.followDistance + Vector3.new(0, MTYTheme.followHeight, 0)
+        local target = CFrame.lookAt(panelPosition, rootPosition + Vector3.new(0, 1.2, 0))
+        local alpha = 1 - math.exp(-MTYTheme.followSmoothness * math.min(dt, 0.1))
+        menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
+    end)
 end)
 
 local function cleanupMTYMenu()
@@ -4321,6 +4368,22 @@ end
 gui.Destroying:Connect(cleanupMTYMenu)
 
 applyTheme()
-updateMenuDimensions()
+updateMenuDimensions(false)
 setActiveTab(1)
+-- Force a visible startup state before the first RenderStepped callback.
+if not isFirstPerson() then
+    root.Parent = screenMenu
+    root.AnchorPoint = Vector2.new(0.5, 0.5)
+    root.Position = UDim2.fromScale(0.5, 0.5)
+    worldMenu.Enabled = false
+    screenMenu.Enabled = true
+    lastDisplayMode = "screen"
+else
+    root.Parent = worldMenu
+    root.AnchorPoint = Vector2.new(0, 0)
+    root.Position = UDim2.fromOffset(0, 0)
+    worldMenu.Enabled = true
+    screenMenu.Enabled = false
+    lastDisplayMode = "world"
+end
 setMenuDisplayMode()
