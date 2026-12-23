@@ -3270,22 +3270,58 @@ task.spawn(function()
 end)
 
 -- ============================================================================
--- MTY TUBE • WORLD-SPACE 3D MENU (YouTube-inspired black/red theme)
 -- ============================================================================
-local tubeAccent = Color3.fromRGB(255, 0, 45)
-guiSettings.BorderColor = tubeAccent
-guiSettings.OnColor = tubeAccent
+-- MTY v3 • MATERIAL YOU • CHARACTER-FOLLOWING 3D MENU
+-- Интерфейс полностью обновлён. Функции и обработчики категорий сохранены.
+-- ============================================================================
+
+local MTYTheme = {
+    accentIndex = 1,
+    accents = {
+        Color3.fromRGB(180, 160, 255), -- Material You violet
+        Color3.fromRGB(160, 190, 255),
+        Color3.fromRGB(150, 220, 195),
+        Color3.fromRGB(255, 180, 205),
+        Color3.fromRGB(255, 210, 150),
+    },
+    accentNames = {"Лавандовый", "Голубой", "Мятный", "Розовый", "Янтарный"},
+    background = Color3.fromRGB(24, 25, 30),
+    surface = Color3.fromRGB(34, 36, 42),
+    surfaceHigh = Color3.fromRGB(47, 49, 57),
+    text = Color3.fromRGB(239, 237, 245),
+    muted = Color3.fromRGB(185, 183, 194),
+    fontIndex = 1,
+    fonts = {Enum.Font.Gotham, Enum.Font.GothamMedium, Enum.Font.GothamBold, Enum.Font.Code, Enum.Font.SourceSans},
+    textSize = 17,
+    scale = 1,
+    corner = 18,
+    transparency = 0,
+    compact = false,
+    highContrast = false,
+    animations = true,
+    glow = true,
+    followDistance = 4.5,
+    followHeight = 2.2,
+    followSmoothness = 10,
+    showPlayerInfo = true,
+}
 
 local playerGui = player:WaitForChild("PlayerGui")
+local oldWorldMenu = playerGui:FindFirstChild("MTY_TubeWorldMenu")
+if oldWorldMenu then oldWorldMenu:Destroy() end
+local oldAnchor = workspace:FindFirstChild("MTY_TubeMenu_Anchor")
+if oldAnchor then oldAnchor:Destroy() end
+
 local menuAnchor = Instance.new("Part")
 menuAnchor.Name = "MTY_TubeMenu_Anchor"
-menuAnchor.Size = Vector3.new(3.3, 2.5, 0.12)
+menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
 menuAnchor.Anchored = true
 menuAnchor.CanCollide = false
 menuAnchor.CanTouch = false
 menuAnchor.CanQuery = false
 menuAnchor.Transparency = 1
 menuAnchor.CastShadow = false
+menuAnchor.Locked = true
 menuAnchor.Parent = workspace
 
 local worldMenu = Instance.new("SurfaceGui")
@@ -3301,186 +3337,295 @@ worldMenu.Enabled = true
 worldMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 worldMenu.Parent = playerGui
 
-local initialCamera = workspace.CurrentCamera
-if initialCamera then
-    menuAnchor.CFrame = initialCamera.CFrame * CFrame.new(0, 0, -7) * CFrame.Angles(0, math.rad(180), 0)
+local function mtyCorner(object, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or MTYTheme.corner)
+    c.Parent = object
+    return c
 end
 
-local menuFollowConnection
-menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
-    if not menuAnchor or not menuAnchor.Parent then return end
-    local camera = workspace.CurrentCamera
-    if not camera then return end
-    local target = camera.CFrame * CFrame.new(0, 0, -7) * CFrame.Angles(0, math.rad(180), 0)
-    -- Smooth follow, but keep the panel comfortably in front of the camera.
-    local alpha = 1 - math.exp(-12 * math.min(dt, 0.1))
-    menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
-end)
-
-gui.Destroying:Connect(function()
-    if menuFollowConnection then menuFollowConnection:Disconnect() end
-    if menuAnchor and menuAnchor.Parent then menuAnchor:Destroy() end
-end)
-
--- ============================================================================
--- MTY TUBE • BUILD MENU
--- ============================================================================
-
-local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 330, 0, 250)
-mainFrame.Position = UDim2.new(0.5, -165, 0.5, -125)
-mainFrame.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-mainFrame.BorderSizePixel = 0
-mainFrame.BorderColor3 = guiSettings.BorderColor
-mainFrame.Parent = worldMenu
-roundCorner(mainFrame, 12)
-local mainGlow = Instance.new("UIStroke")
-mainGlow.Thickness = 1.6
-mainGlow.Transparency = 0.08
-mainGlow.Color = guiSettings.BorderColor
-mainGlow.Parent = mainFrame
-local tubeTopLine = Instance.new("Frame")
-tubeTopLine.Name = "TubeTopAccent"
-tubeTopLine.Size = UDim2.new(1, -12, 0, 3)
-tubeTopLine.Position = UDim2.new(0, 6, 0, 1)
-tubeTopLine.BackgroundColor3 = tubeAccent
-tubeTopLine.BorderSizePixel = 0
-tubeTopLine.Parent = mainFrame
-roundCorner(tubeTopLine, 3)
-local mainGradient = Instance.new("UIGradient")
-mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(25, 8, 12)), ColorSequenceKeypoint.new(1, Color3.fromRGB(5, 5, 7))})
-mainGradient.Rotation = 35
-mainGradient.Parent = mainFrame
-
-local titleFrame = Instance.new("Frame")
-titleFrame.Size = UDim2.new(0, 70, 0, 18)
-titleFrame.Position = UDim2.new(0, 5, 0, 4)
-titleFrame.BackgroundColor3 = Color3.fromRGB(20, 5, 8)
-titleFrame.BorderSizePixel = 1
-titleFrame.BorderColor3 = guiSettings.BorderColor
-titleFrame.Parent = mainFrame
-roundCorner(titleFrame, 4)
-
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(0, 70, 0, 18)
-title.Position = UDim2.new(0, 0, 0, 0)
-title.BackgroundTransparency = 1
-title.Text = "▶ MTY TUBE"
-title.TextColor3 = tubeAccent
-title.TextSize = 8
-title.Font = Enum.Font.GothamBold
-title.TextXAlignment = Enum.TextXAlignment.Center
-title.Parent = titleFrame
-
-local tabs = {}
-local tabNames = {"VIS", "CMB", "MOV", "MM2", "GG", "UI"}
-for i = 1, 6 do
-    local tab = Instance.new("TextButton")
-    tab.Size = UDim2.new(0, 34, 0, 18)
-    tab.Position = UDim2.new(0, 5, 0, 28 + (i-1) * 22)
-    tab.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-    tab.BorderSizePixel = 1
-    tab.BorderColor3 = guiSettings.BorderColor
-    tab.Text = tabNames[i]
-    tab.TextColor3 = Color3.fromRGB(180, 180, 180)
-    tab.TextSize = 5
-    tab.Font = Enum.Font.Gotham
-    tab.AutoButtonColor = false
-    tab.Parent = mainFrame
-    roundCorner(tab, 4)
-    tabs[i] = tab
+local function mtyStroke(object, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color or MTYTheme.accents[MTYTheme.accentIndex]
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or 0
+    s.Parent = object
+    return s
 end
 
-local function createScrollingFrame(parent, posX, posY, width, height)
-    local scrollFrame = Instance.new("ScrollingFrame")
-    scrollFrame.Size = UDim2.new(0, width, 0, height)
-    scrollFrame.Position = UDim2.new(0, posX, 0, posY)
-    scrollFrame.BackgroundColor3 = Color3.fromRGB(5, 5, 10)
-    scrollFrame.BorderSizePixel = 1
-    scrollFrame.BorderColor3 = guiSettings.BorderColor
-    scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-    scrollFrame.ScrollBarThickness = 3
-    scrollFrame.ScrollBarImageColor3 = guiSettings.BorderColor
-    scrollFrame.ScrollBarImageTransparency = 0.2
-    scrollFrame.Parent = parent
-    roundCorner(scrollFrame, 4)
-    return scrollFrame
-end
+local root = Instance.new("Frame")
+root.Name = "MaterialYouRoot"
+root.Size = UDim2.fromScale(1, 1)
+root.BackgroundColor3 = MTYTheme.background
+root.BackgroundTransparency = MTYTheme.transparency
+root.BorderSizePixel = 0
+root.Parent = worldMenu
+mtyCorner(root, 28)
+local rootStroke = mtyStroke(root, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.12)
+
+local rootGradient = Instance.new("UIGradient")
+rootGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(42, 42, 53)),
+    ColorSequenceKeypoint.new(0.55, Color3.fromRGB(27, 29, 35)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 24, 29)),
+})
+rootGradient.Rotation = 28
+rootGradient.Parent = root
+
+local mainPanel = Instance.new("Frame")
+mainPanel.Name = "MainPanel"
+mainPanel.Size = UDim2.fromScale(1, 1)
+mainPanel.BackgroundTransparency = 1
+mainPanel.Parent = root
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, -28, 0, 76)
+header.Position = UDim2.fromOffset(14, 12)
+header.BackgroundColor3 = MTYTheme.surfaceHigh
+header.BackgroundTransparency = 0.04
+header.BorderSizePixel = 0
+header.Parent = mainPanel
+mtyCorner(header, 22)
+
+local accentBar = Instance.new("Frame")
+accentBar.Size = UDim2.new(0, 6, 1, -22)
+accentBar.Position = UDim2.fromOffset(12, 11)
+accentBar.BackgroundColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+accentBar.BorderSizePixel = 0
+accentBar.Parent = header
+mtyCorner(accentBar, 4)
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Name = "Title"
+titleLabel.Size = UDim2.new(0.55, -25, 0, 34)
+titleLabel.Position = UDim2.fromOffset(30, 8)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "MTY  /  MATERIAL YOU"
+titleLabel.TextColor3 = MTYTheme.text
+titleLabel.TextSize = 22
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = header
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(0.6, -25, 0, 22)
+subtitle.Position = UDim2.fromOffset(31, 42)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "3D COMMAND CENTER  •  CHARACTER LINK"
+subtitle.TextColor3 = MTYTheme.muted
+subtitle.TextSize = 11
+subtitle.Font = Enum.Font.GothamMedium
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = header
+
+local statusPill = Instance.new("TextLabel")
+statusPill.Name = "StatusPill"
+statusPill.Size = UDim2.fromOffset(154, 34)
+statusPill.Position = UDim2.new(1, -168, 0.5, -17)
+statusPill.BackgroundColor3 = MTYTheme.background
+statusPill.BorderSizePixel = 0
+statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
+statusPill.TextColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+statusPill.TextSize = 11
+statusPill.Font = Enum.Font.GothamBold
+statusPill.Parent = header
+mtyCorner(statusPill, 17)
+
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 154, 1, -112)
+sidebar.Position = UDim2.fromOffset(14, 98)
+sidebar.BackgroundColor3 = MTYTheme.surface
+sidebar.BorderSizePixel = 0
+sidebar.Parent = mainPanel
+mtyCorner(sidebar, 22)
+
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Size = UDim2.new(1, -184, 1, -112)
+content.Position = UDim2.fromOffset(170, 98)
+content.BackgroundColor3 = MTYTheme.surface
+content.BorderSizePixel = 0
+content.Parent = mainPanel
+mtyCorner(content, 22)
+
+local contentTitle = Instance.new("TextLabel")
+contentTitle.Size = UDim2.new(1, -32, 0, 36)
+contentTitle.Position = UDim2.fromOffset(18, 12)
+contentTitle.BackgroundTransparency = 1
+contentTitle.Text = "ВИЗУАЛЬНЫЕ ФУНКЦИИ"
+contentTitle.TextColor3 = MTYTheme.text
+contentTitle.TextSize = 18
+contentTitle.Font = Enum.Font.GothamBold
+contentTitle.TextXAlignment = Enum.TextXAlignment.Left
+contentTitle.Parent = content
+
+local contentHint = Instance.new("TextLabel")
+contentHint.Size = UDim2.new(1, -32, 0, 22)
+contentHint.Position = UDim2.fromOffset(18, 45)
+contentHint.BackgroundTransparency = 1
+contentHint.Text = "Выбери действие или открой нужную категорию"
+contentHint.TextColor3 = MTYTheme.muted
+contentHint.TextSize = 11
+contentHint.Font = Enum.Font.Gotham
+contentHint.TextXAlignment = Enum.TextXAlignment.Left
+contentHint.Parent = content
 
 local scrolls = {}
 for i = 1, 6 do
-    local sc = createScrollingFrame(mainFrame, 50, 28, 243, 168)
-    if i > 1 then sc.Visible = false end
+    local sc = Instance.new("ScrollingFrame")
+    sc.Name = "CategoryScroll" .. i
+    sc.Size = UDim2.new(1, -28, 1, -88)
+    sc.Position = UDim2.fromOffset(14, 76)
+    sc.BackgroundTransparency = 1
+    sc.BorderSizePixel = 0
+    sc.ScrollBarThickness = 5
+    sc.ScrollBarImageColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+    sc.CanvasSize = UDim2.new(0, 0, 0, 0)
+    sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    sc.Visible = i == 1
+    sc.Parent = content
+    local grid = Instance.new("UIGridLayout")
+    grid.CellSize = UDim2.new(0.5, -8, 0, 64)
+    grid.CellPadding = UDim2.fromOffset(12, 10)
+    grid.SortOrder = Enum.SortOrder.LayoutOrder
+    grid.Parent = sc
+    grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        sc.CanvasSize = UDim2.new(0, 0, 0, grid.AbsoluteContentSize.Y + 12)
+    end)
     scrolls[i] = sc
 end
 
-local function createToggleButton(parent, text, toggleFunc, x, y)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(0, 73, 0, 27)
-    btn.Position = UDim2.new(0, x or 5, 0, y or 5)
-    btn.BackgroundColor3 = guiSettings.OffColor
-    btn.BorderSizePixel = 1
-    btn.BorderColor3 = guiSettings.BorderColor
-    btn.Text = text .. " OFF"
-    btn.TextColor3 = guiSettings.TextColor
-    btn.TextSize = 6
-    btn.Font = Enum.Font.GothamBold
-    btn.AutoButtonColor = false
-    btn.Parent = parent
-    roundCorner(btn, 4)
-    btn.MouseButton1Click:Connect(function()
-        toggleFunc()
-        local key = text:gsub("%s+", ""):lower()
-        local actualKey = nil
-        for toggleKey in pairs(toggles) do
-            if toggleKey:lower() == key then
-                actualKey = toggleKey
-                break
-            end
-        end
-        if actualKey then
-            btn.BackgroundColor3 = toggles[actualKey] and guiSettings.OnColor or guiSettings.OffColor
-            btn.Text = text .. (toggles[actualKey] and " ON" or " OFF")
-        end
-    end)
-    return btn
+local tabNames = {"ВИЗУАЛ", "БОЕВЫЕ", "ДВИЖЕНИЕ", "MM2", "OBSIDIAN", "НАСТРОЙКИ"}
+local tabButtons = {}
+local activeTab = 1
+
+local function mtyTween(object, info, properties)
+    if not MTYTheme.animations then
+        for k, v in pairs(properties) do object[k] = v end
+        return
+    end
+    TweenService:Create(object, info, properties):Play()
 end
 
-local function addButtons(scrollFrame, buttons, startX, startY)
-    local yOffset = startY or 5
-    local btnWidth = 73
-    local btnHeight = 27
-    local spacingX = 8
-    local spacingY = 6
-    local cols = 2
-    local xOffset = startX or 5
-    for i, data in ipairs(buttons) do
-        local col = (i-1) % cols
-        local row = math.floor((i-1) / cols)
-        local x = xOffset + col * (btnWidth + spacingX)
-        local y = yOffset + row * (btnHeight + spacingY)
-        if data.isToggle then
-            createToggleButton(scrollFrame, data.text, data.func, x, y)
-        else
-            local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(0, btnWidth, 0, btnHeight)
-            btn.Position = UDim2.new(0, x, 0, y)
-            btn.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-            btn.BorderSizePixel = 1
-            btn.BorderColor3 = guiSettings.BorderColor
-            btn.Text = data.text
-            btn.TextColor3 = guiSettings.TextColor
-            btn.TextSize = 6
-            btn.Font = Enum.Font.GothamBold
-            btn.AutoButtonColor = false
-            roundCorner(btn, 4)
-            btn.MouseButton1Click:Connect(data.func)
-            btn.Parent = scrollFrame
-        end
+local function setActiveTab(index)
+    activeTab = index
+    for i, sc in ipairs(scrolls) do sc.Visible = i == index end
+    for i, button in ipairs(tabButtons) do
+        local selected = i == index
+        mtyTween(button, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = selected and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.surfaceHigh,
+            TextColor3 = selected and Color3.fromRGB(28, 27, 34) or MTYTheme.muted,
+        })
     end
-    local totalRows = math.ceil(#buttons / cols)
-    local totalHeight = yOffset + totalRows * (btnHeight + spacingY) + 5
-    scrollFrame.CanvasSize = UDim2.new(0, 0, 0, totalHeight)
+    contentTitle.Text = tabNames[index]
+    contentHint.Text = index == 6 and "Настрой внешний вид и поведение 3D-панели" or "Нажми на карточку, чтобы выполнить действие"
+end
+
+for i, name in ipairs(tabNames) do
+    local tab = Instance.new("TextButton")
+    tab.Name = "Tab" .. i
+    tab.Size = UDim2.new(1, -18, 0, 52)
+    tab.Position = UDim2.fromOffset(9, 12 + (i - 1) * 61)
+    tab.BackgroundColor3 = i == 1 and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.surfaceHigh
+    tab.BorderSizePixel = 0
+    tab.Text = name
+    tab.TextColor3 = i == 1 and Color3.fromRGB(28, 27, 34) or MTYTheme.muted
+    tab.TextSize = 13
+    tab.Font = Enum.Font.GothamBold
+    tab.AutoButtonColor = false
+    tab.Parent = sidebar
+    mtyCorner(tab, 17)
+    tab.MouseButton1Click:Connect(function() setActiveTab(i) end)
+    tabButtons[i] = tab
+end
+
+local function normalizedKey(value)
+    return string.lower(tostring(value)):gsub("[^%w]", "")
+end
+
+local function findToggleState(label)
+    local wanted = normalizedKey(label)
+    for key, value in pairs(toggles) do
+        if normalizedKey(key) == wanted and type(value) == "boolean" then return value end
+    end
+    return false
+end
+
+local function createActionCard(parent, data, order)
+    local button = Instance.new("TextButton")
+    button.Name = "Action_" .. tostring(order)
+    button.LayoutOrder = order
+    button.BackgroundColor3 = MTYTheme.surfaceHigh
+    button.BackgroundTransparency = 0
+    button.BorderSizePixel = 0
+    button.Text = ""
+    button.AutoButtonColor = false
+    button.Parent = parent
+    mtyCorner(button, 17)
+
+    local indicator = Instance.new("Frame")
+    indicator.Size = UDim2.fromOffset(4, 34)
+    indicator.Position = UDim2.fromOffset(12, 15)
+    indicator.BackgroundColor3 = data.isToggle and (findToggleState(data.text) and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
+    indicator.BorderSizePixel = 0
+    indicator.Parent = button
+    mtyCorner(indicator, 3)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -76, 1, 0)
+    label.Position = UDim2.fromOffset(26, 0)
+    label.BackgroundTransparency = 1
+    label.Text = data.text
+    label.TextColor3 = MTYTheme.text
+    label.TextSize = 15
+    label.Font = Enum.Font.GothamMedium
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextTruncate = Enum.TextTruncate.AtEnd
+    label.Parent = button
+
+    local stateLabel = Instance.new("TextLabel")
+    stateLabel.Size = UDim2.fromOffset(48, 28)
+    stateLabel.Position = UDim2.new(1, -58, 0.5, -14)
+    stateLabel.BackgroundColor3 = data.isToggle and (findToggleState(data.text) and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background) or MTYTheme.background
+    stateLabel.BorderSizePixel = 0
+    stateLabel.Text = data.isToggle and (findToggleState(data.text) and "ON" or "OFF") or "GO"
+    stateLabel.TextColor3 = data.isToggle and (findToggleState(data.text) and Color3.fromRGB(28, 27, 34) or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
+    stateLabel.TextSize = 11
+    stateLabel.Font = Enum.Font.GothamBold
+    stateLabel.Parent = button
+    mtyCorner(stateLabel, 14)
+
+    local localState = data.isToggle and findToggleState(data.text) or false
+    button.MouseButton1Click:Connect(function()
+        local before = {}
+        for k, v in pairs(toggles) do before[k] = v end
+        local ok, err = pcall(data.func)
+        if not ok then
+            pcall(function() ShowMessage("MTY: " .. tostring(err)) end)
+            return
+        end
+        if data.isToggle then
+            local changedValue = nil
+            for k, v in pairs(toggles) do
+                if type(v) == "boolean" and before[k] ~= v then changedValue = v break end
+            end
+            if changedValue ~= nil then
+                localState = changedValue
+            else
+                localState = not localState
+            end
+            stateLabel.Text = localState and "ON" or "OFF"
+            stateLabel.BackgroundColor3 = localState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background
+            stateLabel.TextColor3 = localState and Color3.fromRGB(28, 27, 34) or MTYTheme.muted
+            indicator.BackgroundColor3 = localState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted
+        end
+        mtyTween(button, TweenInfo.new(0.12), {BackgroundColor3 = MTYTheme.background})
+        task.delay(0.13, function()
+            if button and button.Parent then button.BackgroundColor3 = MTYTheme.surfaceHigh end
+        end)
+    end)
 end
 
 local categories = {
@@ -3632,286 +3777,234 @@ local categories = {
     }
 }
 
-for i, cat in ipairs(categories) do
-    addButtons(scrolls[i], cat, 5, 5)
+
+for i, category in ipairs(categories) do
+    for order, data in ipairs(category) do
+        createActionCard(scrolls[i], data, order)
+    end
 end
 
-for i, tab in ipairs(tabs) do
-    tab.MouseButton1Click:Connect(function()
-        for j = 1, 6 do
-            scrolls[j].Visible = (j == i)
-        end
-    end)
+-- Material You appearance settings (appearance only).
+local settingDefinitions = {}
+local function addSetting(label, getter, action)
+    table.insert(settingDefinitions, {label = label, getter = getter, action = action})
 end
 
--- ============================================================================
--- UI SETTINGS (appearance only; does not change game mechanics)
--- ============================================================================
-local uiScale = Instance.new("UIScale")
-uiScale.Scale = 1
-uiScale.Parent = mainFrame
+addSetting("Акцентный цвет", function() return MTYTheme.accentNames[MTYTheme.accentIndex] end, function() MTYTheme.accentIndex = MTYTheme.accentIndex % #MTYTheme.accents + 1 end)
+addSetting("Шрифт", function() return tostring(MTYTheme.fonts[MTYTheme.fontIndex].Name) end, function() MTYTheme.fontIndex = MTYTheme.fontIndex % #MTYTheme.fonts + 1 end)
+addSetting("Размер текста +", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.min(25, MTYTheme.textSize + 1) end)
+addSetting("Размер текста -", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.max(10, MTYTheme.textSize - 1) end)
+addSetting("Масштаб панели", function() return string.format("%.1fx", MTYTheme.scale) end, function() MTYTheme.scale = MTYTheme.scale >= 1.2 and 0.8 or MTYTheme.scale + 0.1 end)
+addSetting("Скругление", function() return MTYTheme.corner end, function() MTYTheme.corner = MTYTheme.corner >= 28 and 10 or MTYTheme.corner + 3 end)
+addSetting("Прозрачность", function() return math.floor(MTYTheme.transparency * 100) .. "%" end, function() MTYTheme.transparency = MTYTheme.transparency >= 0.3 and 0 or MTYTheme.transparency + 0.05 end)
+addSetting("Компактный режим", function() return MTYTheme.compact and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.compact = not MTYTheme.compact end)
+addSetting("Высокий контраст", function() return MTYTheme.highContrast and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.highContrast = not MTYTheme.highContrast end)
+addSetting("Анимации", function() return MTYTheme.animations and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.animations = not MTYTheme.animations end)
+addSetting("Свечение", function() return MTYTheme.glow and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.glow = not MTYTheme.glow end)
+addSetting("Дистанция до персонажа", function() return string.format("%.1f", MTYTheme.followDistance) end, function() MTYTheme.followDistance = MTYTheme.followDistance >= 6 and 3 or MTYTheme.followDistance + 0.5 end)
+addSetting("Высота панели", function() return string.format("%.1f", MTYTheme.followHeight) end, function() MTYTheme.followHeight = MTYTheme.followHeight >= 3.5 and 1 or MTYTheme.followHeight + 0.5 end)
+addSetting("Плавность следования", function() return MTYTheme.followSmoothness end, function() MTYTheme.followSmoothness = MTYTheme.followSmoothness >= 20 and 4 or MTYTheme.followSmoothness + 2 end)
+addSetting("Информация игрока", function() return MTYTheme.showPlayerInfo and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.showPlayerInfo = not MTYTheme.showPlayerInfo end)
+addSetting("Сбросить оформление", function() return "СБРОС" end, function()
+    MTYTheme.accentIndex, MTYTheme.fontIndex, MTYTheme.textSize = 1, 1, 17
+    MTYTheme.scale, MTYTheme.corner, MTYTheme.transparency = 1, 18, 0
+    MTYTheme.compact, MTYTheme.highContrast, MTYTheme.animations, MTYTheme.glow = false, false, true, true
+    MTYTheme.followDistance, MTYTheme.followHeight, MTYTheme.followSmoothness = 4.5, 2.2, 10
+    MTYTheme.showPlayerInfo = true
+end)
 
-local uiPrefs = {
-    fontIndex = 1,
-    fonts = {Enum.Font.Gotham, Enum.Font.GothamBold, Enum.Font.Code, Enum.Font.SourceSans, Enum.Font.Fantasy},
-    textSize = 6,
-    opacity = 0,
-    corner = 4,
-    scale = 1,
-    compact = false,
-    accentIndex = 1,
-    accents = {Color3.fromRGB(255, 0, 45), Color3.fromRGB(0, 170, 255), Color3.fromRGB(0, 200, 130), Color3.fromRGB(255, 90, 120), Color3.fromRGB(255, 170, 0)},
-    accentNames = {"Tube Red", "Blue", "Green", "Pink", "Amber"},
-    showTitle = true,
-    showFooter = true,
-    animations = true,
-    highContrast = false,
-}
-
-local function applyUiPrefs()
-    local accent = uiPrefs.accents[uiPrefs.accentIndex]
+local function applyTheme()
+    local accent = MTYTheme.accents[MTYTheme.accentIndex]
     guiSettings.BorderColor = accent
     guiSettings.OnColor = accent
-    mainFrame.BorderColor3 = accent
-    titleFrame.BorderColor3 = accent
-    title.TextColor3 = accent
-    cubeButton.BorderColor3 = accent
-    cubeButton.TextColor3 = accent
-    for _, obj in ipairs(mainFrame:GetDescendants()) do
-        if obj:IsA("GuiObject") then
-            if obj:IsA("TextButton") or obj:IsA("TextLabel") or obj:IsA("TextBox") then
-                obj.Font = uiPrefs.fonts[uiPrefs.fontIndex]
-                obj.TextSize = uiPrefs.textSize
-                if obj:IsA("TextButton") and obj ~= hideButton then
-                    obj.BackgroundTransparency = uiPrefs.opacity
-                    obj.BorderColor3 = accent
-                end
-                if uiPrefs.highContrast then
-                    obj.TextColor3 = Color3.new(1, 1, 1)
-                end
-            elseif obj:IsA("ScrollingFrame") then
-                obj.ScrollBarImageColor3 = accent
-                obj.BackgroundTransparency = uiPrefs.opacity
-                obj.BorderColor3 = accent
-            elseif obj:IsA("Frame") then
-                obj.BorderColor3 = accent
-                if obj ~= mainFrame then obj.BackgroundTransparency = uiPrefs.opacity end
+    rootStroke.Color = accent
+    rootStroke.Enabled = MTYTheme.glow
+    accentBar.BackgroundColor3 = accent
+    statusPill.TextColor3 = accent
+    statusPill.BackgroundColor3 = MTYTheme.background
+    root.BackgroundTransparency = MTYTheme.transparency
+    footer.Visible = MTYTheme.showPlayerInfo
+    root.BackgroundColor3 = MTYTheme.background
+    uiScale.Scale = MTYTheme.scale
+    for _, tab in ipairs(tabButtons) do
+        if tab == tabButtons[activeTab] then
+            tab.BackgroundColor3 = accent
+            tab.TextColor3 = Color3.fromRGB(28, 27, 34)
+        else
+            tab.BackgroundColor3 = MTYTheme.surfaceHigh
+            tab.TextColor3 = MTYTheme.muted
+        end
+        tab.Font = MTYTheme.fonts[MTYTheme.fontIndex]
+        tab.TextSize = MTYTheme.textSize - 4
+        mtyCorner(tab, MTYTheme.corner)
+    end
+    for _, obj in ipairs(root:GetDescendants()) do
+        if obj:IsA("TextLabel") then
+            obj.Font = MTYTheme.fonts[MTYTheme.fontIndex]
+            if obj ~= titleLabel and obj ~= subtitle and obj ~= statusPill and obj ~= contentTitle and obj ~= contentHint then
+                obj.TextSize = math.max(10, MTYTheme.textSize - 2)
             end
+            if MTYTheme.highContrast then obj.TextColor3 = Color3.new(1, 1, 1) end
+        elseif obj:IsA("ScrollingFrame") then
+            obj.ScrollBarImageColor3 = accent
+        elseif obj:IsA("TextButton") then
+            obj.Font = MTYTheme.fonts[MTYTheme.fontIndex]
+        elseif obj:IsA("UICorner") then
+            obj.CornerRadius = UDim.new(0, MTYTheme.corner)
         end
     end
-    uiScale.Scale = uiPrefs.scale
-    titleFrame.Visible = uiPrefs.showTitle
-    if nameFrame then nameFrame.Visible = uiPrefs.showFooter end
-    if skinFrame then skinFrame.Visible = uiPrefs.showFooter end
-    if hideButton then hideButton.Visible = uiPrefs.showFooter end
-    for _, cornerObj in ipairs(mainFrame:GetDescendants()) do
-        if cornerObj:IsA("UICorner") then cornerObj.CornerRadius = UDim.new(0, uiPrefs.corner) end
-    end
-    for _, child in ipairs(mainFrame:GetDescendants()) do
-        if child:IsA("TextButton") and child.Parent:IsA("ScrollingFrame") and child.Parent ~= scrolls[6] then
-            child.Size = uiPrefs.compact and UDim2.new(0, 73, 0, 22) or UDim2.new(0, 73, 0, 27)
+    menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
+    for _, sc in ipairs(scrolls) do
+        local grid = sc:FindFirstChildOfClass("UIGridLayout")
+        if grid then
+            grid.CellSize = MTYTheme.compact and UDim2.new(0.5, -8, 0, 54) or UDim2.new(0.5, -8, 0, 64)
         end
+    end
+    if MTYTheme.highContrast then
+        root.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
+        content.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+        sidebar.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+    else
+        content.BackgroundColor3 = MTYTheme.surface
+        sidebar.BackgroundColor3 = MTYTheme.surface
     end
 end
 
-local uiSettingsButtons = {}
-local function addUiSetting(label, getter, action)
-    table.insert(uiSettingsButtons, {label = label, getter = getter, action = action})
-end
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = MTYTheme.scale
+uiScale.Parent = mainPanel
 
-addUiSetting("Font", function() return uiPrefs.fontIndex end, function() uiPrefs.fontIndex = uiPrefs.fontIndex % #uiPrefs.fonts + 1 end)
-addUiSetting("Text size", function() return uiPrefs.textSize end, function() uiPrefs.textSize = uiPrefs.textSize >= 12 and 5 or uiPrefs.textSize + 1 end)
-addUiSetting("Accent", function() return uiPrefs.accentNames[uiPrefs.accentIndex] end, function() uiPrefs.accentIndex = uiPrefs.accentIndex % #uiPrefs.accents + 1 end)
-addUiSetting("Opacity", function() return math.floor(uiPrefs.opacity * 100) .. "%" end, function() uiPrefs.opacity = uiPrefs.opacity >= 0.4 and 0 or uiPrefs.opacity + 0.1 end)
-addUiSetting("Scale", function() return string.format("%.1fx", uiPrefs.scale) end, function() uiPrefs.scale = uiPrefs.scale >= 1.4 and 0.8 or uiPrefs.scale + 0.1 end)
-addUiSetting("Compact buttons", function() return uiPrefs.compact and "ON" or "OFF" end, function() uiPrefs.compact = not uiPrefs.compact end)
-addUiSetting("Title", function() return uiPrefs.showTitle and "ON" or "OFF" end, function() uiPrefs.showTitle = not uiPrefs.showTitle end)
-addUiSetting("Footer", function() return uiPrefs.showFooter and "ON" or "OFF" end, function() uiPrefs.showFooter = not uiPrefs.showFooter end)
-addUiSetting("Animations", function() return uiPrefs.animations and "ON" or "OFF" end, function() uiPrefs.animations = not uiPrefs.animations end)
-addUiSetting("High contrast", function() return uiPrefs.highContrast and "ON" or "OFF" end, function() uiPrefs.highContrast = not uiPrefs.highContrast end)
-addUiSetting("Corner radius", function() return uiPrefs.corner end, function() uiPrefs.corner = uiPrefs.corner >= 10 and 2 or uiPrefs.corner + 2 end)
-addUiSetting("Font style", function() return uiPrefs.fonts[uiPrefs.fontIndex].Name end, function() uiPrefs.fontIndex = uiPrefs.fontIndex % #uiPrefs.fonts + 1 end)
-addUiSetting("Text +", function() return uiPrefs.textSize end, function() uiPrefs.textSize = math.min(14, uiPrefs.textSize + 1) end)
-addUiSetting("Text -", function() return uiPrefs.textSize end, function() uiPrefs.textSize = math.max(5, uiPrefs.textSize - 1) end)
-addUiSetting("Glow", function() return mainGlow.Enabled and "ON" or "OFF" end, function() mainGlow.Enabled = not mainGlow.Enabled end)
-addUiSetting("Glow strength", function() return string.format("%.1f", mainGlow.Thickness) end, function() mainGlow.Thickness = mainGlow.Thickness >= 3 and 1 or mainGlow.Thickness + 0.5 end)
-addUiSetting("Panel width", function() return mainFrame.Size.X.Offset end, function() local w = mainFrame.Size.X.Offset >= 390 and 300 or mainFrame.Size.X.Offset + 15; mainFrame.Size = UDim2.new(0,w,0,mainFrame.Size.Y.Offset) end)
-addUiSetting("Panel height", function() return mainFrame.Size.Y.Offset end, function() local h = mainFrame.Size.Y.Offset >= 310 and 220 or mainFrame.Size.Y.Offset + 15; mainFrame.Size = UDim2.new(0,mainFrame.Size.X.Offset,0,h) end)
-addUiSetting("Accent pulse", function() return uiPrefs.animations and "ON" or "OFF" end, function() uiPrefs.animations = not uiPrefs.animations end)
-addUiSetting("Button compact", function() return uiPrefs.compact and "ON" or "OFF" end, function() uiPrefs.compact = not uiPrefs.compact end)
-addUiSetting("Panel dark", function() return "TOGGLE" end, function() mainFrame.BackgroundColor3 = mainFrame.BackgroundColor3 == Color3.fromRGB(10,12,19) and Color3.fromRGB(20,12,24) or Color3.fromRGB(10,12,19) end)
-
-addUiSetting("Reset UI", function() return "DEFAULT" end, function()
-    uiPrefs.fontIndex, uiPrefs.textSize, uiPrefs.opacity = 1, 6, 0
-    uiPrefs.corner, uiPrefs.scale, uiPrefs.compact = 4, 1, false
-    uiPrefs.accentIndex, uiPrefs.showTitle, uiPrefs.showFooter = 1, true, true
-    uiPrefs.animations, uiPrefs.highContrast = true, false
-end)
-
-local function rebuildUiSettings()
-    for _, child in ipairs(scrolls[6]:GetChildren()) do
-        if child:IsA("TextButton") and child.Name == "MTYSettingButton" then child:Destroy() end
+local settingsScroll = scrolls[6]
+local function rebuildSettings()
+    for _, child in ipairs(settingsScroll:GetChildren()) do
+        if child:IsA("TextButton") and child.Name == "MTYSetting" then child:Destroy() end
     end
-    for i, entry in ipairs(uiSettingsButtons) do
+    for index, entry in ipairs(settingDefinitions) do
         local b = Instance.new("TextButton")
-        b.Name = "MTYSettingButton"
-        b.Size = UDim2.new(0, 145, 0, 27)
-        b.Position = UDim2.new(0, 5 + ((i - 1) % 2) * 151, 0, 5 + math.floor((i - 1) / 2) * 33)
-        b.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
-        b.BorderSizePixel = 1
-        b.BorderColor3 = guiSettings.BorderColor
-        b.TextColor3 = guiSettings.TextColor
-        b.TextSize = uiPrefs.textSize
-        b.Font = uiPrefs.fonts[uiPrefs.fontIndex]
-        b.Text = entry.label .. ": " .. tostring(entry.getter())
-        b.Parent = scrolls[6]
+        b.Name = "MTYSetting"
+        b.LayoutOrder = index
+        b.BackgroundColor3 = MTYTheme.surfaceHigh
+        b.BorderSizePixel = 0
+        b.Text = entry.label .. "\n" .. tostring(entry.getter())
+        b.TextColor3 = MTYTheme.text
+        b.TextSize = 13
+        b.Font = MTYTheme.fonts[MTYTheme.fontIndex]
+        b.TextWrapped = true
+        b.AutoButtonColor = false
+        b.Parent = settingsScroll
+        mtyCorner(b, 15)
         b.MouseButton1Click:Connect(function()
-            entry.action()
-            rebuildUiSettings()
-            applyUiPrefs()
+            local ok, err = pcall(entry.action)
+            if not ok then pcall(function() ShowMessage("MTY UI: " .. tostring(err)) end) end
+            rebuildSettings()
+            applyTheme()
         end)
     end
-    local rows = math.ceil(#uiSettingsButtons / 2)
-    scrolls[6].CanvasSize = UDim2.new(0, 0, 0, rows * 33 + 8)
 end
 
-rebuildUiSettings()
+rebuildSettings()
 
-local playerName = player.Name
+local footer = Instance.new("TextLabel")
+footer.Name = "PlayerFooter"
+footer.Size = UDim2.new(1, -28, 0, 22)
+footer.Position = UDim2.new(0, 14, 1, -27)
+footer.BackgroundTransparency = 1
+footer.Text = "MTY v3  •  " .. player.Name .. "  •  3D CHARACTER FOLLOW"
+footer.TextColor3 = MTYTheme.muted
+footer.TextSize = 10
+footer.Font = Enum.Font.Gotham
+footer.TextXAlignment = Enum.TextXAlignment.Left
+footer.Parent = mainPanel
 
-nameFrame = Instance.new("Frame")
-nameFrame.Size = UDim2.new(0, 70, 0, 15)
-nameFrame.Position = UDim2.new(0, 5, 0, 200)
-nameFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-nameFrame.BorderSizePixel = 1
-nameFrame.BorderColor3 = guiSettings.BorderColor
-nameFrame.Parent = mainFrame
-roundCorner(nameFrame, 3)
-
-local nameLabel = Instance.new("TextLabel")
-nameLabel.Size = UDim2.new(0, 70, 0, 15)
-nameLabel.Position = UDim2.new(0, 0, 0, 0)
-nameLabel.BackgroundTransparency = 1
-nameLabel.Text = playerName
-nameLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
-nameLabel.TextSize = 7
-nameLabel.Font = Enum.Font.GothamBold
-nameLabel.TextXAlignment = Enum.TextXAlignment.Center
-nameLabel.Parent = nameFrame
-
-skinFrame = Instance.new("Frame")
-skinFrame.Size = UDim2.new(0, 15, 0, 15)
-skinFrame.Position = UDim2.new(0, 80, 0, 200)
-skinFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
-skinFrame.BorderSizePixel = 1
-skinFrame.BorderColor3 = guiSettings.BorderColor
-skinFrame.Parent = mainFrame
-roundCorner(skinFrame, 3)
-
-local avatarImage = Instance.new("ImageLabel")
-avatarImage.Size = UDim2.new(0, 15, 0, 15)
-avatarImage.Position = UDim2.new(0, 0, 0, 0)
-avatarImage.BackgroundTransparency = 1
-avatarImage.Image = Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size60x60)
-avatarImage.Parent = skinFrame
-roundCorner(avatarImage, 3)
-
-hideButton = Instance.new("TextButton")
-hideButton.Size = UDim2.new(0, 50, 0, 15)
-hideButton.Position = UDim2.new(1, -55, 0, 200)
-hideButton.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-hideButton.BorderSizePixel = 1
-hideButton.BorderColor3 = guiSettings.BorderColor
-hideButton.Text = "СКРЫТЬ"
-hideButton.TextColor3 = Color3.fromRGB(200, 200, 200)
-hideButton.TextSize = 5
+local hideButton = Instance.new("TextButton")
+hideButton.Name = "HideMenu"
+hideButton.Size = UDim2.fromOffset(94, 34)
+hideButton.Position = UDim2.new(1, -108, 1, -32)
+hideButton.BackgroundColor3 = MTYTheme.surfaceHigh
+hideButton.BorderSizePixel = 0
+hideButton.Text = "СВЕРНУТЬ"
+hideButton.TextColor3 = MTYTheme.text
+hideButton.TextSize = 11
 hideButton.Font = Enum.Font.GothamBold
-hideButton.AutoButtonColor = false
-hideButton.Parent = mainFrame
-roundCorner(hideButton, 3)
+hideButton.Parent = mainPanel
+mtyCorner(hideButton, 17)
 
-cubeButton = Instance.new("TextButton")
-cubeButton.Size = UDim2.new(0, 58, 0, 58)
-cubeButton.Position = UDim2.new(0.5, -25, 0.5, -25)
-cubeButton.BackgroundColor3 = Color3.fromRGB(12, 8, 10)
-cubeButton.BorderSizePixel = 0
-cubeButton.BorderColor3 = guiSettings.BorderColor
-cubeButton.Text = "▶"
-cubeButton.TextColor3 = guiSettings.BorderColor
-cubeButton.TextSize = 23
-cubeButton.Font = Enum.Font.GothamBold
-cubeButton.AutoButtonColor = false
-cubeButton.Visible = false
-cubeButton.ZIndex = 10
-cubeButton.Parent = gui
-roundCorner(cubeButton, 18)
-local emblemStroke = Instance.new("UIStroke")
-emblemStroke.Thickness = 2
-emblemStroke.Color = guiSettings.BorderColor
-emblemStroke.Parent = cubeButton
-local emblemGradient = Instance.new("UIGradient")
-emblemGradient.Color = ColorSequence.new(Color3.fromRGB(55, 5, 12), Color3.fromRGB(8, 5, 8))
-emblemGradient.Rotation = 45
-emblemGradient.Parent = cubeButton
+local restoreButton = Instance.new("TextButton")
+restoreButton.Name = "RestoreMenu"
+restoreButton.Size = UDim2.fromScale(1, 1)
+restoreButton.BackgroundColor3 = MTYTheme.background
+restoreButton.BorderSizePixel = 0
+restoreButton.Text = "MTY  •  ОТКРЫТЬ"
+restoreButton.TextColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+restoreButton.TextSize = 24
+restoreButton.Font = Enum.Font.GothamBold
+restoreButton.Visible = false
+restoreButton.Parent = root
+mtyCorner(restoreButton, 28)
+mtyStroke(restoreButton, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.05)
 
-cubeButton.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        cubeDragging = true
-        cubeDragStart = input.Position
-        cubeStartPos = cubeButton.Position
-    end
+hideButton.MouseButton1Click:Connect(function()
+    mainPanel.Visible = false
+    restoreButton.Visible = true
+end)
+restoreButton.MouseButton1Click:Connect(function()
+    restoreButton.Visible = false
+    mainPanel.Visible = true
 end)
 
-cubeButton.InputChanged:Connect(function(input)
-    if cubeDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - cubeDragStart
-        local screenSize = gui.AbsoluteSize
-        local newX = cubeStartPos.X.Scale + (delta.X / screenSize.X)
-        local newY = cubeStartPos.Y.Scale + (delta.Y / screenSize.Y)
-        local maxX = 1 - (cubeButton.Size.X.Scale + 0.05)
-        local maxY = 1 - (cubeButton.Size.Y.Scale + 0.05)
-        newX = math.clamp(newX, 0.02, maxX)
-        newY = math.clamp(newY, 0.02, maxY)
-        cubeButton.Position = UDim2.new(newX, 0, newY, 0)
-    end
-end)
-
-cubeButton.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        cubeDragging = false
-    end
-end)
-
-cubeButton.MouseButton1Click:Connect(function()
-    if not uiVisible then
-        uiVisible = true
-        mainFrame.Visible = true
-        worldMenu.Enabled = true
-        cubeButton.Visible = false
-        hideButton.Text = "СКРЫТЬ"
-    end
-end)
-
-local function toggleUI()
-    uiVisible = not uiVisible
-    mainFrame.Visible = uiVisible
-    worldMenu.Enabled = uiVisible
-    cubeButton.Visible = not uiVisible
-    hideButton.Text = uiVisible and "СКРЫТЬ" or "▶"
+-- Keep the menu attached to the character root, never to CurrentCamera.
+local menuFollowConnection
+local currentCharacterRoot = nil
+local function getCharacterRoot()
+    local character = player.Character
+    if not character then return nil end
+    return character:FindFirstChild("HumanoidRootPart")
 end
 
-hideButton.MouseButton1Click:Connect(toggleUI)
-
-local nums = {"14.0", "100", "14.0", "5", "🏴"}
-for i = 1, 5 do
-    local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(0, 20, 0, 11)
-    lbl.Position = UDim2.new(1, -(5 + (i-1) * 22), 0, 202)
-    lbl.BackgroundTransparency = 1
-    lbl.Text = nums[i]
-    lbl.TextColor3 = Color3.fromRGB(180, 180, 180)
-    lbl.TextSize = 6
-    lbl.Font = Enum.Font.GothamBold
-    lbl.TextXAlignment = Enum.TextXAlignment.Right
-    lbl.Parent = mainFrame
+local function updateCharacterReference(character)
+    currentCharacterRoot = character and character:WaitForChild("HumanoidRootPart", 8) or nil
+    if currentCharacterRoot then
+        menuAnchor.CFrame = currentCharacterRoot.CFrame
+            * CFrame.new(0, MTYTheme.followHeight, -MTYTheme.followDistance)
+            * CFrame.Angles(0, math.rad(180), 0)
+    end
 end
+
+if player.Character then task.spawn(updateCharacterReference, player.Character) end
+local characterAddedConnection = player.CharacterAdded:Connect(function(character)
+    statusPill.Text = "●  ПЕРЕПОДКЛЮЧЕНИЕ"
+    task.spawn(function()
+        updateCharacterReference(character)
+        statusPill.Text = currentCharacterRoot and "●  ПЕРСОНАЖ СВЯЗАН" or "●  НЕТ ПЕРСОНАЖА"
+    end)
+end)
+
+menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
+    if not menuAnchor or not menuAnchor.Parent then return end
+    if not currentCharacterRoot or not currentCharacterRoot.Parent then
+        currentCharacterRoot = getCharacterRoot()
+    end
+    local characterRoot = currentCharacterRoot
+    if not characterRoot then
+        statusPill.Text = "●  НЕТ ПЕРСОНАЖА"
+        return
+    end
+    statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
+    local target = characterRoot.CFrame
+        * CFrame.new(0, MTYTheme.followHeight, -MTYTheme.followDistance)
+        * CFrame.Angles(0, math.rad(180), 0)
+    local alpha = 1 - math.exp(-MTYTheme.followSmoothness * math.min(dt, 0.1))
+    menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
+end)
+
+local function cleanupMTYMenu()
+    if menuFollowConnection then menuFollowConnection:Disconnect() end
+    if characterAddedConnection then characterAddedConnection:Disconnect() end
+    if menuAnchor and menuAnchor.Parent then menuAnchor:Destroy() end
+    if worldMenu and worldMenu.Parent then worldMenu:Destroy() end
+end
+
+gui.Destroying:Connect(cleanupMTYMenu)
+
+applyTheme()
+setActiveTab(1)
