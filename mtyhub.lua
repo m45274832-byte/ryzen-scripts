@@ -3314,7 +3314,7 @@ if oldAnchor then oldAnchor:Destroy() end
 
 local menuAnchor = Instance.new("Part")
 menuAnchor.Name = "MTY_TubeMenu_Anchor"
-menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
+menuAnchor.Size = Vector3.new(9.0, 6.5, 0.12)
 menuAnchor.Anchored = true
 menuAnchor.CanCollide = false
 menuAnchor.CanTouch = false
@@ -3328,7 +3328,8 @@ local worldMenu = Instance.new("SurfaceGui")
 worldMenu.Name = "MTY_TubeWorldMenu"
 worldMenu.Adornee = menuAnchor
 worldMenu.Face = Enum.NormalId.Front
-worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+worldMenu.CanvasSize = Vector2.new(900, 650)
 worldMenu.PixelsPerStud = 100
 worldMenu.AlwaysOnTop = true
 worldMenu.LightInfluence = 0
@@ -3537,7 +3538,7 @@ for i, name in ipairs(tabNames) do
     tab.AutoButtonColor = false
     tab.Parent = sidebar
     mtyCorner(tab, 17)
-    tab.MouseButton1Click:Connect(function() setActiveTab(i) end)
+    tab.Activated:Connect(function() setActiveTab(i) end)
     tabButtons[i] = tab
 end
 
@@ -3545,12 +3546,57 @@ local function normalizedKey(value)
     return string.lower(tostring(value)):gsub("[^%w]", "")
 end
 
-local function findToggleState(label)
-    local wanted = normalizedKey(label)
-    for key, value in pairs(toggles) do
-        if normalizedKey(key) == wanted and type(value) == "boolean" then return value end
+-- Resolve the real toggle variable from the callback function name.
+-- This avoids guessing which boolean changed by iterating over pairs(toggles).
+local toggleAliases = {
+    chinesehat = "chinaHat",
+    obsidianesp = "obsidianEspMaster",
+    obsidianfb = "obsidianFbMaster",
+    obsidianac = "obsidianAcToggle",
+    obsidiannoclip = "obsidianNoclip",
+    obsidianwalkfling = "obsidianWalkfling",
+    wallhop = "wallHop",
+}
+
+local function resolveToggleKey(data)
+    if data.stateKey and type(toggles[data.stateKey]) == "boolean" then
+        return data.stateKey
     end
-    return false
+
+    local function matchKey(candidate)
+        if not candidate or candidate == "" then return nil end
+        candidate = normalizedKey(candidate)
+        local alias = toggleAliases[candidate]
+        if alias and type(toggles[alias]) == "boolean" then return alias end
+        for key, value in pairs(toggles) do
+            if type(value) == "boolean" and normalizedKey(key) == candidate then
+                return key
+            end
+        end
+        return nil
+    end
+
+    -- Named Toggle... callbacks map directly to their state variable.
+    local ok, functionName = pcall(function()
+        if debug and debug.info then return debug.info(data.func, "n") end
+        return nil
+    end)
+    if ok and type(functionName) == "string" and functionName ~= "" then
+        local candidate = functionName:gsub("^Toggle", "")
+        local key = matchKey(candidate)
+        if key then return key end
+    end
+
+    -- Fallback for anonymous wrapper callbacks and unusual names.
+    local labelKey = matchKey(data.text)
+    if labelKey then return labelKey end
+    return nil
+end
+
+local function findToggleState(data)
+    local key = resolveToggleKey(data)
+    if key then return toggles[key] == true, key end
+    return false, nil
 end
 
 local function createActionCard(parent, data, order)
@@ -3565,10 +3611,13 @@ local function createActionCard(parent, data, order)
     button.Parent = parent
     mtyCorner(button, 17)
 
+    local initialState, stateKey = false, nil
+    if data.isToggle then initialState, stateKey = findToggleState(data) end
+
     local indicator = Instance.new("Frame")
     indicator.Size = UDim2.fromOffset(4, 34)
     indicator.Position = UDim2.fromOffset(12, 15)
-    indicator.BackgroundColor3 = data.isToggle and (findToggleState(data.text) and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
+    indicator.BackgroundColor3 = data.isToggle and (initialState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
     indicator.BorderSizePixel = 0
     indicator.Parent = button
     mtyCorner(indicator, 3)
@@ -3588,39 +3637,33 @@ local function createActionCard(parent, data, order)
     local stateLabel = Instance.new("TextLabel")
     stateLabel.Size = UDim2.fromOffset(48, 28)
     stateLabel.Position = UDim2.new(1, -58, 0.5, -14)
-    stateLabel.BackgroundColor3 = data.isToggle and (findToggleState(data.text) and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background) or MTYTheme.background
+    stateLabel.BackgroundColor3 = data.isToggle and (initialState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background) or MTYTheme.background
     stateLabel.BorderSizePixel = 0
-    stateLabel.Text = data.isToggle and (findToggleState(data.text) and "ON" or "OFF") or "GO"
-    stateLabel.TextColor3 = data.isToggle and (findToggleState(data.text) and Color3.fromRGB(28, 27, 34) or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
+    stateLabel.Text = data.isToggle and (initialState and "ON" or "OFF") or "GO"
+    stateLabel.TextColor3 = data.isToggle and (initialState and Color3.fromRGB(28, 27, 34) or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
     stateLabel.TextSize = 11
     stateLabel.Font = Enum.Font.GothamBold
     stateLabel.Parent = button
     mtyCorner(stateLabel, 14)
 
-    local localState = data.isToggle and findToggleState(data.text) or false
-    button.MouseButton1Click:Connect(function()
-        local before = {}
-        for k, v in pairs(toggles) do before[k] = v end
+    local function refreshState()
+        if not data.isToggle then return end
+        local enabled = stateKey and toggles[stateKey] == true or false
+        stateLabel.Text = enabled and "ON" or "OFF"
+        stateLabel.BackgroundColor3 = enabled and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background
+        stateLabel.TextColor3 = enabled and Color3.fromRGB(28, 27, 34) or MTYTheme.muted
+        indicator.BackgroundColor3 = enabled and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted
+    end
+
+    button.Activated:Connect(function()
         local ok, err = pcall(data.func)
         if not ok then
             pcall(function() ShowMessage("MTY: " .. tostring(err)) end)
             return
         end
-        if data.isToggle then
-            local changedValue = nil
-            for k, v in pairs(toggles) do
-                if type(v) == "boolean" and before[k] ~= v then changedValue = v break end
-            end
-            if changedValue ~= nil then
-                localState = changedValue
-            else
-                localState = not localState
-            end
-            stateLabel.Text = localState and "ON" or "OFF"
-            stateLabel.BackgroundColor3 = localState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background
-            stateLabel.TextColor3 = localState and Color3.fromRGB(28, 27, 34) or MTYTheme.muted
-            indicator.BackgroundColor3 = localState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted
-        end
+        -- Read the actual state after callback execution; never infer it by
+        -- scanning an unordered table for the first changed boolean.
+        refreshState()
         mtyTween(button, TweenInfo.new(0.12), {BackgroundColor3 = MTYTheme.background})
         task.delay(0.13, function()
             if button and button.Parent then button.BackgroundColor3 = MTYTheme.surfaceHigh end
@@ -3853,7 +3896,7 @@ local function applyTheme()
             obj.CornerRadius = UDim.new(0, MTYTheme.corner)
         end
     end
-    menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
+    menuAnchor.Size = Vector3.new(9.0, 6.5, 0.12)
     for _, sc in ipairs(scrolls) do
         local grid = sc:FindFirstChildOfClass("UIGridLayout")
         if grid then
@@ -3893,7 +3936,7 @@ local function rebuildSettings()
         b.AutoButtonColor = false
         b.Parent = settingsScroll
         mtyCorner(b, 15)
-        b.MouseButton1Click:Connect(function()
+        b.Activated:Connect(function()
             local ok, err = pcall(entry.action)
             if not ok then pcall(function() ShowMessage("MTY UI: " .. tostring(err)) end) end
             rebuildSettings()
@@ -3943,11 +3986,11 @@ restoreButton.Parent = root
 mtyCorner(restoreButton, 28)
 mtyStroke(restoreButton, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.05)
 
-hideButton.MouseButton1Click:Connect(function()
+hideButton.Activated:Connect(function()
     mainPanel.Visible = false
     restoreButton.Visible = true
 end)
-restoreButton.MouseButton1Click:Connect(function()
+restoreButton.Activated:Connect(function()
     restoreButton.Visible = false
     mainPanel.Visible = true
 end)
@@ -3964,9 +4007,10 @@ end
 local function updateCharacterReference(character)
     currentCharacterRoot = character and character:WaitForChild("HumanoidRootPart", 8) or nil
     if currentCharacterRoot then
-        menuAnchor.CFrame = currentCharacterRoot.CFrame
-            * CFrame.new(0, MTYTheme.followHeight, -MTYTheme.followDistance)
-            * CFrame.Angles(0, math.rad(180), 0)
+        local rootPosition = currentCharacterRoot.Position
+        local forward = currentCharacterRoot.CFrame.LookVector
+        local panelPosition = rootPosition + forward * MTYTheme.followDistance + Vector3.new(0, MTYTheme.followHeight, 0)
+        menuAnchor.CFrame = CFrame.lookAt(panelPosition, rootPosition + Vector3.new(0, 1.2, 0))
     end
 end
 
@@ -3990,9 +4034,10 @@ menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
         return
     end
     statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
-    local target = characterRoot.CFrame
-        * CFrame.new(0, MTYTheme.followHeight, -MTYTheme.followDistance)
-        * CFrame.Angles(0, math.rad(180), 0)
+    local rootPosition = characterRoot.Position
+    local forward = characterRoot.CFrame.LookVector
+    local panelPosition = rootPosition + forward * MTYTheme.followDistance + Vector3.new(0, MTYTheme.followHeight, 0)
+    local target = CFrame.lookAt(panelPosition, rootPosition + Vector3.new(0, 1.2, 0))
     local alpha = 1 - math.exp(-MTYTheme.followSmoothness * math.min(dt, 0.1))
     menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
 end)
