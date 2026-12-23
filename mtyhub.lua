@@ -137,6 +137,11 @@ local orbitAngle = 0
 local crosshairGui = nil
 local originalAmbient = Lighting.Ambient
 local originalOutdoor = Lighting.OutdoorAmbient
+local worldColorSnapshot = {}
+local thermalSnapshot = {}
+local stretchSnapshot = {}
+local stretchV2Snapshot = {}
+local antiAimOriginal = {autoRotate = nil, angularVelocity = nil, linearVelocity = nil}
 local lastTapTime = 0
 local tapCount = 0
 local lastHitInstance = nil
@@ -570,8 +575,15 @@ end
 function ToggleAntiAim()
     toggles.antiAim = not toggles.antiAim
     if toggles.antiAim then
-        if player.Character and player.Character:FindFirstChild("Humanoid") then 
-            player.Character.Humanoid.AutoRotate = false 
+        if player.Character and player.Character:FindFirstChild("Humanoid") then
+            local hum = player.Character.Humanoid
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            antiAimOriginal.autoRotate = hum.AutoRotate
+            if root then
+                antiAimOriginal.angularVelocity = root.AssemblyAngularVelocity
+                antiAimOriginal.linearVelocity = root.AssemblyLinearVelocity
+            end
+            hum.AutoRotate = false
         end
         if connections.antiAim then connections.antiAim:Disconnect() end
         local mode = guiSettings.AntiAimMode or "Spin"
@@ -608,9 +620,14 @@ function ToggleAntiAim()
         ShowMessage("🏴‍☠️ Anti-Aim ON (" .. mode .. ")")
     else
         if connections.antiAim then connections.antiAim:Disconnect() end
-        if player.Character and player.Character:FindFirstChild("Humanoid") then 
-            player.Character.HumanoidRootPart.AssemblyAngularVelocity = Vector3.new(0,0,0) 
-            player.Character.Humanoid.AutoRotate = true 
+        if player.Character and player.Character:FindFirstChild("Humanoid") then
+            local hum = player.Character.Humanoid
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            if antiAimOriginal.autoRotate ~= nil then hum.AutoRotate = antiAimOriginal.autoRotate else hum.AutoRotate = true end
+            if root then
+                root.AssemblyAngularVelocity = antiAimOriginal.angularVelocity or Vector3.zero
+                root.AssemblyLinearVelocity = antiAimOriginal.linearVelocity or root.AssemblyLinearVelocity
+            end
         end
         ShowMessage("🏴‍☠️ Anti-Aim OFF")
     end
@@ -923,75 +940,79 @@ end
 function ToggleWorldColor()
     toggles.worldColor = not toggles.worldColor
     if toggles.worldColor then
-        ShowMessage("🏴‍☠️ World Color ON")
-        originalAmbient = Lighting.Ambient
-        originalOutdoor = Lighting.OutdoorAmbient
-        if connections.worldColors then connections.worldColors:Disconnect() end
-        connections.worldColors = RunService.RenderStepped:Connect(function()
-            pcall(function()
-                if not toggles.worldColor then return end
-                for _, v in pairs(workspace:GetDescendants()) do
-                    if v:IsA("BasePart") then
-                        v.Color = guiSettings.WorldColor
-                        v.Material = Enum.Material.Neon
-                        v.Transparency = 0.3
-                    end
-                end
-                Lighting.Ambient = guiSettings.WorldColor
-                Lighting.OutdoorAmbient = guiSettings.WorldColor
-            end)
-        end)
-    else
-        if connections.worldColors then connections.worldColors:Disconnect() end
-        Lighting.Ambient = originalAmbient or Color3.fromRGB(127, 127, 127)
-        Lighting.OutdoorAmbient = originalOutdoor or Color3.fromRGB(127, 127, 127)
-        for _, v in pairs(workspace:GetDescendants()) do
-            if v:IsA("BasePart") then
-                v.Material = Enum.Material.SmoothPlastic
-                v.Transparency = 0
+        ShowMessage("MTY • World Color ON")
+        originalAmbient, originalOutdoor = Lighting.Ambient, Lighting.OutdoorAmbient
+        table.clear(worldColorSnapshot)
+        for _, part in ipairs(workspace:GetDescendants()) do
+            if part:IsA("BasePart") then
+                worldColorSnapshot[part] = {Color=part.Color, Material=part.Material, Transparency=part.Transparency}
             end
         end
-        ShowMessage("🏴‍☠️ World Color OFF")
+        if connections.worldColors then connections.worldColors:Disconnect() end
+        connections.worldColors = RunService.RenderStepped:Connect(function()
+            if not toggles.worldColor then return end
+            Lighting.Ambient, Lighting.OutdoorAmbient = guiSettings.WorldColor, guiSettings.WorldColor
+            for part in pairs(worldColorSnapshot) do
+                if part and part.Parent then
+                    part.Color = guiSettings.WorldColor
+                    part.Material = Enum.Material.Neon
+                    part.Transparency = math.max(worldColorSnapshot[part].Transparency, 0.15)
+                end
+            end
+        end)
+    else
+        if connections.worldColors then connections.worldColors:Disconnect(); connections.worldColors = nil end
+        for part, old in pairs(worldColorSnapshot) do
+            if part and part.Parent then
+                part.Color, part.Material, part.Transparency = old.Color, old.Material, old.Transparency
+            end
+        end
+        table.clear(worldColorSnapshot)
+        Lighting.Ambient, Lighting.OutdoorAmbient = originalAmbient, originalOutdoor
+        ShowMessage("MTY • World Color OFF")
     end
+end
+
+local function applyStretch(snapshot, factor)
+    local char = player.Character
+    if not char then return end
+    for _, part in ipairs(char:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            if not snapshot[part] then snapshot[part] = part.Size end
+            local original = snapshot[part]
+            part.Size = Vector3.new(original.X, math.max(0.05, original.Y * factor), original.Z)
+        end
+    end
+end
+
+local function restoreStretch(snapshot)
+    for part, size in pairs(snapshot) do
+        if part and part.Parent then part.Size = size end
+    end
+    table.clear(snapshot)
 end
 
 function ToggleStretch()
     toggles.stretch = not toggles.stretch
     if toggles.stretch then
-        ShowMessage("🏴‍☠️ Stretch ON")
-        if connections.stretch then connections.stretch:Disconnect() end
-        connections.stretch = RunService.RenderStepped:Connect(function()
-            if player.Character then
-                for _, v in pairs(player.Character:GetDescendants()) do
-                    if v:IsA("BasePart") then
-                        v.Size = v.Size * guiSettings.StretchValue
-                    end
-                end
-            end
-        end)
+        table.clear(stretchSnapshot)
+        applyStretch(stretchSnapshot, math.clamp(tonumber(guiSettings.StretchValue) or 0.7, 0.25, 1.5))
+        ShowMessage("MTY • Stretch ON")
     else
-        if connections.stretch then connections.stretch:Disconnect() end
-        ShowMessage("🏴‍☠️ Stretch OFF")
+        restoreStretch(stretchSnapshot)
+        ShowMessage("MTY • Stretch OFF")
     end
 end
 
 function ToggleStretchV2()
     toggles.stretchV2 = not toggles.stretchV2
     if toggles.stretchV2 then
-        ShowMessage("🏴‍☠️ Stretch V2 ON")
-        if connections.stretchV2 then connections.stretchV2:Disconnect() end
-        connections.stretchV2 = RunService.RenderStepped:Connect(function()
-            if player.Character then
-                for _, v in pairs(player.Character:GetDescendants()) do
-                    if v:IsA("BasePart") then
-                        v.Size = v.Size * 0.5
-                    end
-                end
-            end
-        end)
+        table.clear(stretchV2Snapshot)
+        applyStretch(stretchV2Snapshot, 0.5)
+        ShowMessage("MTY • Stretch V2 ON")
     else
-        if connections.stretchV2 then connections.stretchV2:Disconnect() end
-        ShowMessage("🏴‍☠️ Stretch V2 OFF")
+        restoreStretch(stretchV2Snapshot)
+        ShowMessage("MTY • Stretch V2 OFF")
     end
 end
 
@@ -1210,34 +1231,34 @@ end
 function ToggleThermalVision()
     toggles.thermalVision = not toggles.thermalVision
     if toggles.thermalVision then
-        ShowMessage("🏴‍☠️ Thermal Vision ON")
+        table.clear(thermalSnapshot)
+        for _, part in ipairs(workspace:GetDescendants()) do
+            if part:IsA("BasePart") then
+                thermalSnapshot[part] = {Color=part.Color, Material=part.Material, Transparency=part.Transparency}
+            end
+        end
         if connections.thermalVision then connections.thermalVision:Disconnect() end
         connections.thermalVision = RunService.RenderStepped:Connect(function()
-            pcall(function()
-                if not toggles.thermalVision then return end
-                for _, p in pairs(Players:GetPlayers()) do
-                    if p ~= player and p.Character then
-                        for _, v in pairs(p.Character:GetDescendants()) do
-                            if v:IsA("BasePart") then
-                                v.Color = Color3.fromRGB(255, 0, 0)
-                                v.Material = Enum.Material.Neon
-                                v.Transparency = 0.3
-                            end
-                        end
-                    end
+            if not toggles.thermalVision then return end
+            for part in pairs(thermalSnapshot) do
+                if part and part.Parent then
+                    local isCharacterPart = part:FindFirstAncestorOfClass("Model") and Players:GetPlayerFromCharacter(part:FindFirstAncestorOfClass("Model")) ~= nil
+                    part.Color = isCharacterPart and Color3.fromRGB(255, 65, 45) or Color3.fromRGB(40, 115, 255)
+                    part.Material = Enum.Material.Neon
+                    part.Transparency = math.max(thermalSnapshot[part].Transparency, 0.15)
                 end
-                for _, v in pairs(workspace:GetDescendants()) do
-                    if v:IsA("BasePart") and not v.Parent:IsA("Player") then
-                        v.Color = Color3.fromRGB(0, 0, 255)
-                        v.Material = Enum.Material.Neon
-                        v.Transparency = 0.4
-                    end
-                end
-            end)
+            end
         end)
+        ShowMessage("MTY • Thermal Vision ON")
     else
-        if connections.thermalVision then connections.thermalVision:Disconnect() end
-        ShowMessage("🏴‍☠️ Thermal Vision OFF")
+        if connections.thermalVision then connections.thermalVision:Disconnect(); connections.thermalVision = nil end
+        for part, old in pairs(thermalSnapshot) do
+            if part and part.Parent then
+                part.Color, part.Material, part.Transparency = old.Color, old.Material, old.Transparency
+            end
+        end
+        table.clear(thermalSnapshot)
+        ShowMessage("MTY • Thermal Vision OFF")
     end
 end
 
@@ -3253,13 +3274,22 @@ end)
 -- ============================================================================
 
 local mainFrame = Instance.new("Frame")
-mainFrame.Size = UDim2.new(0, 300, 0, 220)
-mainFrame.Position = UDim2.new(0.5, -150, 0.5, -110)
-mainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-mainFrame.BorderSizePixel = 1
+mainFrame.Size = UDim2.new(0, 330, 0, 250)
+mainFrame.Position = UDim2.new(0.5, -165, 0.5, -125)
+mainFrame.BackgroundColor3 = Color3.fromRGB(10, 12, 19)
+mainFrame.BorderSizePixel = 0
 mainFrame.BorderColor3 = guiSettings.BorderColor
 mainFrame.Parent = gui
-roundCorner(mainFrame, 8)
+roundCorner(mainFrame, 12)
+local mainGlow = Instance.new("UIStroke")
+mainGlow.Thickness = 1.6
+mainGlow.Transparency = 0.08
+mainGlow.Color = guiSettings.BorderColor
+mainGlow.Parent = mainFrame
+local mainGradient = Instance.new("UIGradient")
+mainGradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(19, 20, 32)), ColorSequenceKeypoint.new(1, Color3.fromRGB(7, 8, 13))})
+mainGradient.Rotation = 35
+mainGradient.Parent = mainFrame
 
 local titleFrame = Instance.new("Frame")
 titleFrame.Size = UDim2.new(0, 70, 0, 18)
@@ -3639,6 +3669,17 @@ addUiSetting("Footer", function() return uiPrefs.showFooter and "ON" or "OFF" en
 addUiSetting("Animations", function() return uiPrefs.animations and "ON" or "OFF" end, function() uiPrefs.animations = not uiPrefs.animations end)
 addUiSetting("High contrast", function() return uiPrefs.highContrast and "ON" or "OFF" end, function() uiPrefs.highContrast = not uiPrefs.highContrast end)
 addUiSetting("Corner radius", function() return uiPrefs.corner end, function() uiPrefs.corner = uiPrefs.corner >= 10 and 2 or uiPrefs.corner + 2 end)
+addUiSetting("Font style", function() return uiPrefs.fonts[uiPrefs.fontIndex].Name end, function() uiPrefs.fontIndex = uiPrefs.fontIndex % #uiPrefs.fonts + 1 end)
+addUiSetting("Text +", function() return uiPrefs.textSize end, function() uiPrefs.textSize = math.min(14, uiPrefs.textSize + 1) end)
+addUiSetting("Text -", function() return uiPrefs.textSize end, function() uiPrefs.textSize = math.max(5, uiPrefs.textSize - 1) end)
+addUiSetting("Glow", function() return mainGlow.Enabled and "ON" or "OFF" end, function() mainGlow.Enabled = not mainGlow.Enabled end)
+addUiSetting("Glow strength", function() return string.format("%.1f", mainGlow.Thickness) end, function() mainGlow.Thickness = mainGlow.Thickness >= 3 and 1 or mainGlow.Thickness + 0.5 end)
+addUiSetting("Panel width", function() return mainFrame.Size.X.Offset end, function() local w = mainFrame.Size.X.Offset >= 390 and 300 or mainFrame.Size.X.Offset + 15; mainFrame.Size = UDim2.new(0,w,0,mainFrame.Size.Y.Offset) end)
+addUiSetting("Panel height", function() return mainFrame.Size.Y.Offset end, function() local h = mainFrame.Size.Y.Offset >= 310 and 220 or mainFrame.Size.Y.Offset + 15; mainFrame.Size = UDim2.new(0,mainFrame.Size.X.Offset,0,h) end)
+addUiSetting("Accent pulse", function() return uiPrefs.animations and "ON" or "OFF" end, function() uiPrefs.animations = not uiPrefs.animations end)
+addUiSetting("Button compact", function() return uiPrefs.compact and "ON" or "OFF" end, function() uiPrefs.compact = not uiPrefs.compact end)
+addUiSetting("Panel dark", function() return "TOGGLE" end, function() mainFrame.BackgroundColor3 = mainFrame.BackgroundColor3 == Color3.fromRGB(10,12,19) and Color3.fromRGB(20,12,24) or Color3.fromRGB(10,12,19) end)
+
 addUiSetting("Reset UI", function() return "DEFAULT" end, function()
     uiPrefs.fontIndex, uiPrefs.textSize, uiPrefs.opacity = 1, 6, 0
     uiPrefs.corner, uiPrefs.scale, uiPrefs.compact = 4, 1, false
@@ -3648,12 +3689,13 @@ end)
 
 local function rebuildUiSettings()
     for _, child in ipairs(scrolls[6]:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
+        if child:IsA("TextButton") and child.Name == "MTYSettingButton" then child:Destroy() end
     end
     for i, entry in ipairs(uiSettingsButtons) do
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0, 112, 0, 25)
-        b.Position = UDim2.new(0, 5 + ((i - 1) % 2) * 117, 0, 5 + math.floor((i - 1) / 2) * 31)
+        b.Name = "MTYSettingButton"
+        b.Size = UDim2.new(0, 145, 0, 27)
+        b.Position = UDim2.new(0, 5 + ((i - 1) % 2) * 151, 0, 5 + math.floor((i - 1) / 2) * 33)
         b.BackgroundColor3 = Color3.fromRGB(25, 25, 32)
         b.BorderSizePixel = 1
         b.BorderColor3 = guiSettings.BorderColor
@@ -3669,7 +3711,7 @@ local function rebuildUiSettings()
         end)
     end
     local rows = math.ceil(#uiSettingsButtons / 2)
-    scrolls[6].CanvasSize = UDim2.new(0, 0, 0, rows * 31 + 8)
+    scrolls[6].CanvasSize = UDim2.new(0, 0, 0, rows * 33 + 8)
 end
 
 rebuildUiSettings()
@@ -3728,20 +3770,28 @@ hideButton.Parent = mainFrame
 roundCorner(hideButton, 3)
 
 cubeButton = Instance.new("TextButton")
-cubeButton.Size = UDim2.new(0, 50, 0, 50)
+cubeButton.Size = UDim2.new(0, 58, 0, 58)
 cubeButton.Position = UDim2.new(0.5, -25, 0.5, -25)
-cubeButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-cubeButton.BorderSizePixel = 2
+cubeButton.BackgroundColor3 = Color3.fromRGB(10, 12, 19)
+cubeButton.BorderSizePixel = 0
 cubeButton.BorderColor3 = guiSettings.BorderColor
-cubeButton.Text = "🏴‍☠️"
+cubeButton.Text = "M"
 cubeButton.TextColor3 = guiSettings.BorderColor
-cubeButton.TextSize = 30
+cubeButton.TextSize = 27
 cubeButton.Font = Enum.Font.GothamBold
 cubeButton.AutoButtonColor = false
 cubeButton.Visible = false
 cubeButton.ZIndex = 10
 cubeButton.Parent = gui
-roundCorner(cubeButton, 10)
+roundCorner(cubeButton, 18)
+local emblemStroke = Instance.new("UIStroke")
+emblemStroke.Thickness = 2
+emblemStroke.Color = guiSettings.BorderColor
+emblemStroke.Parent = cubeButton
+local emblemGradient = Instance.new("UIGradient")
+emblemGradient.Color = ColorSequence.new(Color3.fromRGB(20, 22, 34), Color3.fromRGB(5, 6, 12))
+emblemGradient.Rotation = 45
+emblemGradient.Parent = cubeButton
 
 cubeButton.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
