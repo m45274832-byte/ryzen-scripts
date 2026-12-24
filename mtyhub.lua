@@ -3785,12 +3785,66 @@ for i, category in ipairs(categories) do
 end
 
 -- Material You appearance settings (appearance only).
+local applyTheme
 local settingDefinitions = {}
 local function addSetting(label, getter, action)
     table.insert(settingDefinitions, {label = label, getter = getter, action = action})
 end
 
-addSetting("Акцентный цвет", function() return MTYTheme.accentNames[MTYTheme.accentIndex] end, function() MTYTheme.accentIndex = MTYTheme.accentIndex % #MTYTheme.accents + 1 end)
+addSetting("Акцентный цвет", function() return MTYTheme.accentNames[MTYTheme.accentIndex] end, function()
+    local picker = Instance.new("Frame")
+    picker.Name = "MTYAccentPicker"
+    picker.Size = UDim2.fromOffset(230, 190)
+    picker.Position = UDim2.new(0.5, -115, 0.5, -95)
+    picker.BackgroundColor3 = MTYTheme.surface
+    picker.BorderSizePixel = 0
+    picker.ZIndex = 30
+    picker.Parent = cubeGui
+    mtyCorner(picker, 16)
+    mtyStroke(picker, MTYTheme.accents[MTYTheme.accentIndex], 1.5)
+    local heading = Instance.new("TextLabel")
+    heading.Size = UDim2.new(1, -16, 0, 28)
+    heading.Position = UDim2.fromOffset(8, 5)
+    heading.BackgroundTransparency = 1
+    heading.Text = "ВЫБОР ЦВЕТА"
+    heading.TextColor3 = MTYTheme.text
+    heading.TextSize = 13
+    heading.Font = Enum.Font.GothamBold
+    heading.ZIndex = 31
+    heading.Parent = picker
+    for i, color in ipairs(MTYTheme.accents) do
+        local swatch = Instance.new("TextButton")
+        swatch.Size = UDim2.fromOffset(34, 34)
+        swatch.Position = UDim2.fromOffset(12 + ((i - 1) % 5) * 42, 48)
+        swatch.BackgroundColor3 = color
+        swatch.BorderSizePixel = 0
+        swatch.Text = i == MTYTheme.accentIndex and "✓" or ""
+        swatch.TextColor3 = Color3.fromRGB(25, 24, 32)
+        swatch.TextSize = 18
+        swatch.Font = Enum.Font.GothamBold
+        swatch.ZIndex = 31
+        swatch.Parent = picker
+        mtyCorner(swatch, 10)
+        swatch.Activated:Connect(function()
+            MTYTheme.accentIndex = i
+            picker:Destroy()
+            applyTheme()
+        end)
+    end
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.new(1, -24, 0, 30)
+    close.Position = UDim2.fromOffset(12, 105)
+    close.BackgroundColor3 = MTYTheme.surfaceHigh
+    close.BorderSizePixel = 0
+    close.Text = "ЗАКРЫТЬ"
+    close.TextColor3 = MTYTheme.text
+    close.TextSize = 11
+    close.Font = Enum.Font.GothamBold
+    close.ZIndex = 31
+    close.Parent = picker
+    mtyCorner(close, 10)
+    close.Activated:Connect(function() picker:Destroy() end)
+end)
 addSetting("Шрифт", function() return tostring(MTYTheme.fonts[MTYTheme.fontIndex].Name) end, function() MTYTheme.fontIndex = MTYTheme.fontIndex % #MTYTheme.fonts + 1 end)
 addSetting("Размер текста +", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.min(25, MTYTheme.textSize + 1) end)
 addSetting("Размер текста -", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.max(10, MTYTheme.textSize - 1) end)
@@ -3813,13 +3867,15 @@ addSetting("Сбросить оформление", function() return "СБРО�
     MTYTheme.showPlayerInfo = true
 end)
 
-local function applyTheme()
+applyTheme = function()
     local accent = MTYTheme.accents[MTYTheme.accentIndex]
     guiSettings.BorderColor = accent
     guiSettings.OnColor = accent
     rootStroke.Color = accent
     rootStroke.Enabled = MTYTheme.glow
     accentBar.BackgroundColor3 = accent
+    floatingCube.BackgroundColor3 = accent
+    restoreButton.TextColor3 = accent
     statusPill.TextColor3 = accent
     statusPill.BackgroundColor3 = MTYTheme.background
     root.BackgroundTransparency = MTYTheme.transparency
@@ -3854,10 +3910,14 @@ local function applyTheme()
         end
     end
     menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
-    for _, sc in ipairs(scrolls) do
+    for index, sc in ipairs(scrolls) do
         local grid = sc:FindFirstChildOfClass("UIGridLayout")
         if grid then
-            grid.CellSize = MTYTheme.compact and UDim2.new(0.5, -8, 0, 54) or UDim2.new(0.5, -8, 0, 64)
+            if index == 6 then
+                grid.CellSize = UDim2.new(1, -8, 0, 58)
+            else
+                grid.CellSize = MTYTheme.compact and UDim2.new(0.5, -8, 0, 54) or UDim2.new(0.5, -8, 0, 64)
+            end
         end
     end
     if MTYTheme.highContrast then
@@ -3904,6 +3964,96 @@ end
 
 rebuildSettings()
 
+-- Линейные ползунки оформления (значение меняется перетаскиванием линии).
+local function addAppearanceSlider(labelText, minValue, maxValue, getter, setter, formatValue)
+    local card = Instance.new("Frame")
+    card.Name = "MTYSlider_" .. labelText
+    card.LayoutOrder = 100 + #settingsScroll:GetChildren()
+    card.BackgroundColor3 = MTYTheme.surfaceHigh
+    card.BorderSizePixel = 0
+    card.Parent = settingsScroll
+    mtyCorner(card, 15)
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -20, 0, 23)
+    title.Position = UDim2.fromOffset(10, 5)
+    title.BackgroundTransparency = 1
+    title.Text = labelText .. "  •  " .. (formatValue and formatValue(getter()) or tostring(getter()))
+    title.TextColor3 = MTYTheme.text
+    title.TextSize = 12
+    title.Font = MTYTheme.fonts[MTYTheme.fontIndex]
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = card
+
+    local track = Instance.new("TextButton")
+    track.Name = "SliderTrack"
+    track.Size = UDim2.new(1, -24, 0, 8)
+    track.Position = UDim2.fromOffset(12, 39)
+    track.BackgroundColor3 = MTYTheme.background
+    track.BorderSizePixel = 0
+    track.Text = ""
+    track.AutoButtonColor = false
+    track.Parent = card
+    mtyCorner(track, 5)
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new(math.clamp((getter() - minValue) / (maxValue - minValue), 0, 1), 0, 1, 0)
+    fill.BackgroundColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+    fill.BorderSizePixel = 0
+    fill.Parent = track
+    mtyCorner(fill, 5)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(16, 16)
+    knob.AnchorPoint = Vector2.new(0.5, 0.5)
+    knob.Position = UDim2.new(fill.Size.X.Scale, 0, 0.5, 0)
+    knob.BackgroundColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+    knob.BorderSizePixel = 0
+    knob.Parent = track
+    mtyCorner(knob, 8)
+
+    local dragging = false
+    local function setFromX(x)
+        local width = math.max(1, track.AbsoluteSize.X)
+        local ratio = math.clamp((x - track.AbsolutePosition.X) / width, 0, 1)
+        local value = minValue + (maxValue - minValue) * ratio
+        value = math.floor(value * 100 + 0.5) / 100
+        setter(value)
+        fill.Size = UDim2.new(ratio, 0, 1, 0)
+        knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+        title.Text = labelText .. "  •  " .. (formatValue and formatValue(value) or tostring(value))
+        applyTheme()
+    end
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            setFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            setFromX(input.Position.X)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
+    end)
+end
+
+addAppearanceSlider("Масштаб панели", 0.75, 1.25, function() return MTYTheme.scale end,
+    function(v) MTYTheme.scale = v end, function(v) return string.format("%.2fx", v) end)
+addAppearanceSlider("Размер текста", 10, 25, function() return MTYTheme.textSize end,
+    function(v) MTYTheme.textSize = math.floor(v + 0.5) end)
+addAppearanceSlider("Прозрачность", 0, 0.35, function() return MTYTheme.transparency end,
+    function(v) MTYTheme.transparency = v end, function(v) return string.format("%.0f%%", v * 100) end)
+addAppearanceSlider("Дистанция панели", 3, 7, function() return MTYTheme.followDistance end,
+    function(v) MTYTheme.followDistance = v end, function(v) return string.format("%.1f", v) end)
+addAppearanceSlider("Высота панели", 1, 4, function() return MTYTheme.followHeight end,
+    function(v) MTYTheme.followHeight = v end, function(v) return string.format("%.1f", v) end)
+
 local footer = Instance.new("TextLabel")
 footer.Name = "PlayerFooter"
 footer.Size = UDim2.new(1, -28, 0, 22)
@@ -3916,18 +4066,30 @@ footer.Font = Enum.Font.Gotham
 footer.TextXAlignment = Enum.TextXAlignment.Left
 footer.Parent = mainPanel
 
-local hideButton = Instance.new("TextButton")
-hideButton.Name = "HideMenu"
-hideButton.Size = UDim2.fromOffset(94, 34)
-hideButton.Position = UDim2.new(1, -108, 1, -32)
-hideButton.BackgroundColor3 = MTYTheme.surfaceHigh
-hideButton.BorderSizePixel = 0
-hideButton.Text = "СВЕРНУТЬ"
-hideButton.TextColor3 = MTYTheme.text
-hideButton.TextSize = 11
-hideButton.Font = Enum.Font.GothamBold
-hideButton.Parent = mainPanel
-mtyCorner(hideButton, 17)
+-- Сворачивание в независимый экранный куб: он не зависит от персонажа,
+-- поэтому остаётся доступным после смерти и во время респавна.
+local cubeGui = Instance.new("ScreenGui")
+cubeGui.Name = "MTY_FloatingCube"
+cubeGui.ResetOnSpawn = false
+cubeGui.IgnoreGuiInset = true
+cubeGui.DisplayOrder = 10000
+cubeGui.Parent = playerGui
+
+local floatingCube = Instance.new("TextButton")
+floatingCube.Name = "MTY_OpenCube"
+floatingCube.Size = UDim2.fromOffset(54, 54)
+floatingCube.Position = UDim2.new(0, 24, 0.5, -27)
+floatingCube.BackgroundColor3 = MTYTheme.accents[MTYTheme.accentIndex]
+floatingCube.BorderSizePixel = 0
+floatingCube.Text = "M"
+floatingCube.TextColor3 = Color3.fromRGB(25, 24, 32)
+floatingCube.TextSize = 23
+floatingCube.Font = Enum.Font.GothamBlack
+floatingCube.Visible = false
+floatingCube.AutoButtonColor = false
+floatingCube.Parent = cubeGui
+mtyCorner(floatingCube, 13)
+local cubeStroke = mtyStroke(floatingCube, Color3.new(1, 1, 1), 1.5, 0.45)
 
 local restoreButton = Instance.new("TextButton")
 restoreButton.Name = "RestoreMenu"
@@ -3943,14 +4105,54 @@ restoreButton.Parent = root
 mtyCorner(restoreButton, 28)
 mtyStroke(restoreButton, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.05)
 
-hideButton.MouseButton1Click:Connect(function()
-    mainPanel.Visible = false
-    restoreButton.Visible = true
+local cubeDragging = false
+local cubeDragInput = nil
+local cubeDragStart = nil
+local cubeStartPosition = nil
+floatingCube.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        cubeDragging = true
+        cubeDragInput = input
+        cubeDragStart = input.Position
+        cubeStartPosition = floatingCube.Position
+    end
 end)
-restoreButton.MouseButton1Click:Connect(function()
+UserInputService.InputChanged:Connect(function(input)
+    if not cubeDragging then return end
+    if input == cubeDragInput or input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - cubeDragStart
+        floatingCube.Position = UDim2.new(
+            cubeStartPosition.X.Scale, cubeStartPosition.X.Offset + delta.X,
+            cubeStartPosition.Y.Scale, cubeStartPosition.Y.Offset + delta.Y
+        )
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input == cubeDragInput or input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        cubeDragging = false
+        cubeDragInput = nil
+    end
+end)
+
+local function openMTYMenu()
+    floatingCube.Visible = false
+    worldMenu.Enabled = true
     restoreButton.Visible = false
     mainPanel.Visible = true
-end)
+end
+local function collapseMTYMenu()
+    mainPanel.Visible = false
+    restoreButton.Visible = false
+    worldMenu.Enabled = false
+    floatingCube.Visible = true
+end
+
+hideButton.Activated:Connect(collapseMTYMenu)
+floatingCube.Activated:Connect(openMTYMenu)
+restoreButton.Activated:Connect(openMTYMenu)
 
 -- Keep the menu attached to the character root, never to CurrentCamera.
 local menuFollowConnection
@@ -3986,7 +4188,15 @@ menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
     end
     local characterRoot = currentCharacterRoot
     if not characterRoot then
-        statusPill.Text = "●  НЕТ ПЕРСОНАЖА"
+        statusPill.Text = "●  ОЖИДАНИЕ РЕСПАВНА"
+        -- Панель не теряется после смерти: пока нет персонажа,
+        -- удерживаем её перед камерой.
+        local cameraNow = workspace.CurrentCamera
+        if cameraNow then
+            local cameraTarget = cameraNow.CFrame * CFrame.new(0, 0, -8)
+                * CFrame.Angles(0, math.rad(180), 0)
+            menuAnchor.CFrame = menuAnchor.CFrame:Lerp(cameraTarget, 0.18)
+        end
         return
     end
     statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
@@ -4002,6 +4212,7 @@ local function cleanupMTYMenu()
     if characterAddedConnection then characterAddedConnection:Disconnect() end
     if menuAnchor and menuAnchor.Parent then menuAnchor:Destroy() end
     if worldMenu and worldMenu.Parent then worldMenu:Destroy() end
+    if cubeGui and cubeGui.Parent then cubeGui:Destroy() end
 end
 
 gui.Destroying:Connect(cleanupMTYMenu)
