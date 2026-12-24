@@ -3312,16 +3312,9 @@ if oldWorldMenu then oldWorldMenu:Destroy() end
 local oldAnchor = workspace:FindFirstChild("MTY_TubeMenu_Anchor")
 if oldAnchor then oldAnchor:Destroy() end
 
--- The 3D panel uses a smaller physical footprint so it does not dominate the view.
--- When minimized it becomes the compact rounded launcher tile from the earlier MTY build.
-local PANEL_WIDTH, PANEL_HEIGHT = 810, 585
-local COMPACT_SIZE = 96
-local SURFACE_PIXELS_PER_STUD = 192
-local menuCollapsed = false
-
 local menuAnchor = Instance.new("Part")
 menuAnchor.Name = "MTY_TubeMenu_Anchor"
-menuAnchor.Size = Vector3.new(4.22, 3.05, 0.12)
+menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
 menuAnchor.Anchored = true
 menuAnchor.CanCollide = false
 menuAnchor.CanTouch = false
@@ -3335,34 +3328,19 @@ local worldMenu = Instance.new("SurfaceGui")
 worldMenu.Name = "MTY_TubeWorldMenu"
 worldMenu.Adornee = menuAnchor
 worldMenu.Face = Enum.NormalId.Front
-worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
-worldMenu.CanvasSize = Vector2.new(PANEL_WIDTH, PANEL_HEIGHT)
-worldMenu.PixelsPerStud = SURFACE_PIXELS_PER_STUD
+worldMenu.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+worldMenu.PixelsPerStud = 100
 worldMenu.AlwaysOnTop = true
 worldMenu.LightInfluence = 0
 worldMenu.Active = true
-worldMenu.Enabled = false
+worldMenu.Enabled = true
 worldMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 worldMenu.Parent = playerGui
 
--- In third person the same interface is shown as a regular screen GUI.
--- The world-space SurfaceGui is reserved for first-person view only.
-local screenMenu = Instance.new("ScreenGui")
-screenMenu.Name = "MTY_TubeScreenFallback"
-screenMenu.ResetOnSpawn = false
-screenMenu.IgnoreGuiInset = true
-screenMenu.DisplayOrder = 9999
-screenMenu.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenMenu.Enabled = true
-screenMenu.Parent = playerGui
-
 local function mtyCorner(object, radius)
-    local c = object:FindFirstChildOfClass("UICorner")
-    if not c then
-        c = Instance.new("UICorner")
-        c.Parent = object
-    end
+    local c = Instance.new("UICorner")
     c.CornerRadius = UDim.new(0, radius or MTYTheme.corner)
+    c.Parent = object
     return c
 end
 
@@ -3377,16 +3355,11 @@ end
 
 local root = Instance.new("Frame")
 root.Name = "MaterialYouRoot"
-root.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
+root.Size = UDim2.fromScale(1, 1)
 root.BackgroundColor3 = MTYTheme.background
 root.BackgroundTransparency = MTYTheme.transparency
 root.BorderSizePixel = 0
--- Start in the visible 2D fallback. The render loop switches to 3D only
--- after first-person has been positively detected; this avoids a blank GUI
--- during character/camera startup.
-root.Parent = screenMenu
-root.AnchorPoint = Vector2.new(0.5, 0.5)
-root.Position = UDim2.fromScale(0.5, 0.5)
+root.Parent = worldMenu
 mtyCorner(root, 28)
 local rootStroke = mtyStroke(root, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.12)
 
@@ -3518,12 +3491,9 @@ for i = 1, 6 do
     grid.CellPadding = UDim2.fromOffset(12, 10)
     grid.SortOrder = Enum.SortOrder.LayoutOrder
     grid.Parent = sc
-    local function updateScrollCanvas()
-        sc.CanvasSize = UDim2.new(0, 0, 0, math.max(sc.AbsoluteSize.Y, grid.AbsoluteContentSize.Y + 16))
-    end
-    grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateScrollCanvas)
-    sc:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateScrollCanvas)
-    task.defer(updateScrollCanvas)
+    grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        sc.CanvasSize = UDim2.new(0, 0, 0, grid.AbsoluteContentSize.Y + 12)
+    end)
     scrolls[i] = sc
 end
 
@@ -3531,22 +3501,12 @@ local tabNames = {"ВИЗУАЛ", "БОЕВЫЕ", "ДВИЖЕНИЕ", "MM2", "OB
 local tabButtons = {}
 local activeTab = 1
 
-local activeUiTweens = setmetatable({}, {__mode = "k"})
 local function mtyTween(object, info, properties)
-    if not object or not object.Parent then return end
     if not MTYTheme.animations then
-        for k, v in pairs(properties) do pcall(function() object[k] = v end) end
+        for k, v in pairs(properties) do object[k] = v end
         return
     end
-    local previous = activeUiTweens[object]
-    if previous then pcall(function() previous:Cancel() end) end
-    local ok, tween = pcall(function() return TweenService:Create(object, info, properties) end)
-    if ok and tween then
-        activeUiTweens[object] = tween
-        tween:Play()
-    else
-        for k, v in pairs(properties) do pcall(function() object[k] = v end) end
-    end
+    TweenService:Create(object, info, properties):Play()
 end
 
 local function setActiveTab(index)
@@ -3577,13 +3537,7 @@ for i, name in ipairs(tabNames) do
     tab.AutoButtonColor = false
     tab.Parent = sidebar
     mtyCorner(tab, 17)
-    tab.Activated:Connect(function() setActiveTab(i) end)
-    tab.MouseEnter:Connect(function()
-        if i ~= activeTab then mtyTween(tab, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surface}) end
-    end)
-    tab.MouseLeave:Connect(function()
-        if i ~= activeTab then mtyTween(tab, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surfaceHigh}) end
-    end)
+    tab.MouseButton1Click:Connect(function() setActiveTab(i) end)
     tabButtons[i] = tab
 end
 
@@ -3591,57 +3545,12 @@ local function normalizedKey(value)
     return string.lower(tostring(value)):gsub("[^%w]", "")
 end
 
--- Resolve the real toggle variable from the callback function name.
--- This avoids guessing which boolean changed by iterating over pairs(toggles).
-local toggleAliases = {
-    chinesehat = "chinaHat",
-    obsidianesp = "obsidianEspMaster",
-    obsidianfb = "obsidianFbMaster",
-    obsidianac = "obsidianAcToggle",
-    obsidiannoclip = "obsidianNoclip",
-    obsidianwalkfling = "obsidianWalkfling",
-    wallhop = "wallHop",
-}
-
-local function resolveToggleKey(data)
-    if data.stateKey and type(toggles[data.stateKey]) == "boolean" then
-        return data.stateKey
+local function findToggleState(label)
+    local wanted = normalizedKey(label)
+    for key, value in pairs(toggles) do
+        if normalizedKey(key) == wanted and type(value) == "boolean" then return value end
     end
-
-    local function matchKey(candidate)
-        if not candidate or candidate == "" then return nil end
-        candidate = normalizedKey(candidate)
-        local alias = toggleAliases[candidate]
-        if alias and type(toggles[alias]) == "boolean" then return alias end
-        for key, value in pairs(toggles) do
-            if type(value) == "boolean" and normalizedKey(key) == candidate then
-                return key
-            end
-        end
-        return nil
-    end
-
-    -- Named Toggle... callbacks map directly to their state variable.
-    local ok, functionName = pcall(function()
-        if debug and debug.info then return debug.info(data.func, "n") end
-        return nil
-    end)
-    if ok and type(functionName) == "string" and functionName ~= "" then
-        local candidate = functionName:gsub("^Toggle", "")
-        local key = matchKey(candidate)
-        if key then return key end
-    end
-
-    -- Fallback for anonymous wrapper callbacks and unusual names.
-    local labelKey = matchKey(data.text)
-    if labelKey then return labelKey end
-    return nil
-end
-
-local function findToggleState(data)
-    local key = resolveToggleKey(data)
-    if key then return toggles[key] == true, key end
-    return false, nil
+    return false
 end
 
 local function createActionCard(parent, data, order)
@@ -3656,13 +3565,10 @@ local function createActionCard(parent, data, order)
     button.Parent = parent
     mtyCorner(button, 17)
 
-    local initialState, stateKey = false, nil
-    if data.isToggle then initialState, stateKey = findToggleState(data) end
-
     local indicator = Instance.new("Frame")
     indicator.Size = UDim2.fromOffset(4, 34)
     indicator.Position = UDim2.fromOffset(12, 15)
-    indicator.BackgroundColor3 = data.isToggle and (initialState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
+    indicator.BackgroundColor3 = data.isToggle and (findToggleState(data.text) and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
     indicator.BorderSizePixel = 0
     indicator.Parent = button
     mtyCorner(indicator, 3)
@@ -3682,39 +3588,39 @@ local function createActionCard(parent, data, order)
     local stateLabel = Instance.new("TextLabel")
     stateLabel.Size = UDim2.fromOffset(48, 28)
     stateLabel.Position = UDim2.new(1, -58, 0.5, -14)
-    stateLabel.BackgroundColor3 = data.isToggle and (initialState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background) or MTYTheme.background
+    stateLabel.BackgroundColor3 = data.isToggle and (findToggleState(data.text) and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background) or MTYTheme.background
     stateLabel.BorderSizePixel = 0
-    stateLabel.Text = data.isToggle and (initialState and "ON" or "OFF") or "GO"
-    stateLabel.TextColor3 = data.isToggle and (initialState and Color3.fromRGB(28, 27, 34) or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
+    stateLabel.Text = data.isToggle and (findToggleState(data.text) and "ON" or "OFF") or "GO"
+    stateLabel.TextColor3 = data.isToggle and (findToggleState(data.text) and Color3.fromRGB(28, 27, 34) or MTYTheme.muted) or MTYTheme.accents[MTYTheme.accentIndex]
     stateLabel.TextSize = 11
     stateLabel.Font = Enum.Font.GothamBold
     stateLabel.Parent = button
     mtyCorner(stateLabel, 14)
 
-    local function refreshState()
-        if not data.isToggle then return end
-        local enabled = stateKey and toggles[stateKey] == true or false
-        stateLabel.Text = enabled and "ON" or "OFF"
-        stateLabel.BackgroundColor3 = enabled and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background
-        stateLabel.TextColor3 = enabled and Color3.fromRGB(28, 27, 34) or MTYTheme.muted
-        indicator.BackgroundColor3 = enabled and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted
-    end
-
-    button.MouseEnter:Connect(function()
-        mtyTween(button, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surface})
-    end)
-    button.MouseLeave:Connect(function()
-        mtyTween(button, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundColor3 = MTYTheme.surfaceHigh})
-    end)
-    button.Activated:Connect(function()
+    local localState = data.isToggle and findToggleState(data.text) or false
+    button.MouseButton1Click:Connect(function()
+        local before = {}
+        for k, v in pairs(toggles) do before[k] = v end
         local ok, err = pcall(data.func)
         if not ok then
             pcall(function() ShowMessage("MTY: " .. tostring(err)) end)
             return
         end
-        -- Read the actual state after callback execution; never infer it by
-        -- scanning an unordered table for the first changed boolean.
-        refreshState()
+        if data.isToggle then
+            local changedValue = nil
+            for k, v in pairs(toggles) do
+                if type(v) == "boolean" and before[k] ~= v then changedValue = v break end
+            end
+            if changedValue ~= nil then
+                localState = changedValue
+            else
+                localState = not localState
+            end
+            stateLabel.Text = localState and "ON" or "OFF"
+            stateLabel.BackgroundColor3 = localState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.background
+            stateLabel.TextColor3 = localState and Color3.fromRGB(28, 27, 34) or MTYTheme.muted
+            indicator.BackgroundColor3 = localState and MTYTheme.accents[MTYTheme.accentIndex] or MTYTheme.muted
+        end
         mtyTween(button, TweenInfo.new(0.12), {BackgroundColor3 = MTYTheme.background})
         task.delay(0.13, function()
             if button and button.Parent then button.BackgroundColor3 = MTYTheme.surfaceHigh end
@@ -3879,7 +3785,6 @@ for i, category in ipairs(categories) do
 end
 
 -- Material You appearance settings (appearance only).
--- Base panel dimensions are 810x585 (10% smaller than the previous 900x650 layout).
 local settingDefinitions = {}
 local function addSetting(label, getter, action)
     table.insert(settingDefinitions, {label = label, getter = getter, action = action})
@@ -3889,13 +3794,7 @@ addSetting("Акцентный цвет", function() return MTYTheme.accentNames
 addSetting("Шрифт", function() return tostring(MTYTheme.fonts[MTYTheme.fontIndex].Name) end, function() MTYTheme.fontIndex = MTYTheme.fontIndex % #MTYTheme.fonts + 1 end)
 addSetting("Размер текста +", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.min(25, MTYTheme.textSize + 1) end)
 addSetting("Размер текста -", function() return MTYTheme.textSize end, function() MTYTheme.textSize = math.max(10, MTYTheme.textSize - 1) end)
-addSetting("Увеличить панель (+)", function() return string.format("%.1fx", MTYTheme.scale) end, function()
-    -- No artificial upper cap: every activation increases the scale.
-    MTYTheme.scale = MTYTheme.scale + math.max(0.1, MTYTheme.scale * 0.1)
-end)
-addSetting("Уменьшить панель (-)", function() return string.format("%.1fx", MTYTheme.scale) end, function()
-    MTYTheme.scale = math.max(0.1, MTYTheme.scale - math.max(0.1, MTYTheme.scale * 0.1))
-end)
+addSetting("Масштаб панели", function() return string.format("%.1fx", MTYTheme.scale) end, function() MTYTheme.scale = MTYTheme.scale >= 1.2 and 0.8 or MTYTheme.scale + 0.1 end)
 addSetting("Скругление", function() return MTYTheme.corner end, function() MTYTheme.corner = MTYTheme.corner >= 28 and 10 or MTYTheme.corner + 3 end)
 addSetting("Прозрачность", function() return math.floor(MTYTheme.transparency * 100) .. "%" end, function() MTYTheme.transparency = MTYTheme.transparency >= 0.3 and 0 or MTYTheme.transparency + 0.05 end)
 addSetting("Компактный режим", function() return MTYTheme.compact and "ВКЛ" or "ВЫКЛ" end, function() MTYTheme.compact = not MTYTheme.compact end)
@@ -3913,186 +3812,6 @@ addSetting("Сбросить оформление", function() return "СБРО�
     MTYTheme.followDistance, MTYTheme.followHeight, MTYTheme.followSmoothness = 4.5, 2.2, 10
     MTYTheme.showPlayerInfo = true
 end)
-
-
--- ============================================================================
--- MTY v3 • 100 НОВЫХ РАБОЧИХ UI-ОПЦИЙ
--- Только локальное оформление/управление интерфейсом. Игровые обработчики
--- существующих категорий не изменяются.
--- ============================================================================
-
-local MTYExtraPalette = {
-    {Color3.fromRGB(208, 188, 255), "Светлая лаванда"},
-    {Color3.fromRGB(180, 160, 255), "Фиолетовый"},
-    {Color3.fromRGB(145, 125, 220), "Глубокая сирень"},
-    {Color3.fromRGB(170, 205, 255), "Небесный"},
-    {Color3.fromRGB(120, 170, 245), "Синий"},
-    {Color3.fromRGB(130, 220, 220), "Бирюзовый"},
-    {Color3.fromRGB(135, 220, 180), "Мятный"},
-    {Color3.fromRGB(190, 235, 170), "Лаймовый"},
-    {Color3.fromRGB(255, 220, 145), "Янтарный"},
-    {Color3.fromRGB(255, 185, 130), "Персиковый"},
-    {Color3.fromRGB(255, 165, 185), "Розовый"},
-    {Color3.fromRGB(230, 160, 210), "Малиновый"},
-    {Color3.fromRGB(205, 180, 255), "Орхидея"},
-    {Color3.fromRGB(175, 190, 215), "Стальной"},
-    {Color3.fromRGB(220, 225, 235), "Серебряный"},
-    {Color3.fromRGB(150, 205, 190), "Морская пена"},
-    {Color3.fromRGB(235, 195, 160), "Песочный"},
-    {Color3.fromRGB(190, 205, 150), "Оливковый"},
-    {Color3.fromRGB(195, 175, 155), "Карамель"},
-    {Color3.fromRGB(245, 245, 250), "Монохром"},
-}
-for _, paletteEntry in ipairs(MTYExtraPalette) do
-    table.insert(MTYTheme.accents, paletteEntry[1])
-    table.insert(MTYTheme.accentNames, paletteEntry[2])
-end
-
-local addedUiOptionCount = 0
-local function addPresetSetting(label, getter, action)
-    addedUiOptionCount = addedUiOptionCount + 1
-    addSetting(label, getter, action)
-end
-
--- 01–20: отдельные цветовые схемы.
-for i, paletteEntry in ipairs(MTYExtraPalette) do
-    local index = i + 5
-    addPresetSetting(string.format("Цветовая схема %02d • %s", i, paletteEntry[2]),
-        function() return MTYTheme.accentIndex == index and "АКТИВНА" or "Применить" end,
-        function() MTYTheme.accentIndex = index end)
-end
-
--- 21–30: типографика.
-local fontPresets = {
-    {1, 15, "Gotham • компактный"}, {1, 17, "Gotham • стандарт"},
-    {2, 18, "Gotham Medium"}, {3, 18, "Gotham Bold"},
-    {4, 16, "Code • технический"}, {5, 17, "Source Sans"},
-    {1, 20, "Gotham • крупный"}, {2, 21, "Medium • крупный"},
-    {3, 22, "Bold • крупный"}, {5, 14, "Source Sans • малый"},
-}
-for i, preset in ipairs(fontPresets) do
-    local index = i
-    addPresetSetting("Шрифт-профиль " .. i .. " • " .. preset[3],
-        function() return MTYTheme.fontIndex == preset[1] and MTYTheme.textSize == preset[2] and "АКТИВЕН" or "Применить" end,
-        function() MTYTheme.fontIndex = preset[1]; MTYTheme.textSize = preset[2] end)
-end
-
--- 31–40: готовые размеры панели (кнопки +/− по-прежнему работают дальше).
-local scalePresets = {0.65, 0.75, 0.85, 0.95, 1.00, 1.10, 1.20, 1.30, 1.40, 1.50}
-for i, value in ipairs(scalePresets) do
-    local scaleValue = value
-    addPresetSetting(string.format("Размер панели %02d • %.2fx", i, scaleValue),
-        function() return math.abs(MTYTheme.scale - scaleValue) < 0.01 and "АКТИВЕН" or "Применить" end,
-        function() MTYTheme.scale = scaleValue end)
-end
-
--- 41–50: скругление карточек и вкладок.
-local cornerPresets = {8, 10, 12, 14, 16, 18, 20, 22, 25, 28}
-for i, value in ipairs(cornerPresets) do
-    local cornerValue = value
-    addPresetSetting("Скругление " .. i .. " • " .. cornerValue .. " px",
-        function() return MTYTheme.corner == cornerValue and "АКТИВНО" or "Применить" end,
-        function() MTYTheme.corner = cornerValue end)
-end
-
--- 51–60: уровни прозрачности фона.
-local transparencyPresets = {0, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21, 0.24, 0.27}
-for i, value in ipairs(transparencyPresets) do
-    local transparencyValue = value
-    addPresetSetting(string.format("Прозрачность %02d • %d%%", i, math.floor(value * 100)),
-        function() return math.abs(MTYTheme.transparency - transparencyValue) < 0.001 and "АКТИВНА" or "Применить" end,
-        function() MTYTheme.transparency = transparencyValue end)
-end
-
--- 61–70: режимы плотности/контрастности интерфейса.
-local layoutPresets = {
-    {false, false, true, "Стандартный"}, {true, false, true, "Компактный"},
-    {false, true, true, "Высокий контраст"}, {true, true, true, "Компактный контраст"},
-    {false, false, false, "Без нижней подписи"}, {true, false, false, "Компактный без подписи"},
-    {false, true, false, "Контраст без подписи"}, {true, true, false, "Максимальная плотность"},
-    {false, false, true, "Свободная раскладка"}, {true, true, true, "Плотная раскладка"},
-}
-for i, preset in ipairs(layoutPresets) do
-    local item = preset
-    addPresetSetting("Режим интерфейса " .. i .. " • " .. item[4],
-        function()
-            return MTYTheme.compact == item[1] and MTYTheme.highContrast == item[2]
-                and MTYTheme.showPlayerInfo == item[3] and "АКТИВЕН" or "Применить"
-        end,
-        function()
-            MTYTheme.compact, MTYTheme.highContrast, MTYTheme.showPlayerInfo = item[1], item[2], item[3]
-        end)
-end
-
--- 71–80: анимации, свечение и плавность переходов.
-local motionPresets = {
-    {false, false, 4, "Без анимаций"}, {true, false, 4, "Мягкие переходы"},
-    {true, true, 6, "Нежное свечение"}, {true, true, 10, "Стандарт"},
-    {true, true, 14, "Плавный"}, {true, true, 18, "Очень плавный"},
-    {false, true, 8, "Свечение без анимаций"}, {true, false, 12, "Без свечения"},
-    {false, false, 20, "Статичный интерфейс"}, {true, true, 22, "Максимальная плавность"},
-}
-for i, preset in ipairs(motionPresets) do
-    local item = preset
-    addPresetSetting("Анимация " .. i .. " • " .. item[4],
-        function()
-            return MTYTheme.animations == item[1] and MTYTheme.glow == item[2]
-                and MTYTheme.followSmoothness == item[3] and "АКТИВНА" or "Применить"
-        end,
-        function()
-            MTYTheme.animations, MTYTheme.glow, MTYTheme.followSmoothness = item[1], item[2], item[3]
-        end)
-end
-
--- 81–90: положение world-space панели относительно персонажа.
-local followPresets = {
-    {3.0, 1.5}, {3.5, 1.8}, {4.0, 2.0}, {4.5, 2.2}, {5.0, 2.2},
-    {5.5, 2.4}, {6.0, 2.6}, {4.0, 1.2}, {4.0, 3.0}, {5.0, 3.2},
-}
-for i, preset in ipairs(followPresets) do
-    local item = preset
-    addPresetSetting(string.format("Положение панели %02d • %.1f / %.1f", i, item[1], item[2]),
-        function()
-            return MTYTheme.followDistance == item[1] and MTYTheme.followHeight == item[2] and "АКТИВНО" or "Применить"
-        end,
-        function() MTYTheme.followDistance, MTYTheme.followHeight = item[1], item[2] end)
-end
-
--- 91–100: комплексные визуальные профили.
-local visualProfiles = {
-    {6, 1, 16, 0.00, 18, false, false, true, true, "Лаванда • стандарт"},
-    {7, 2, 18, 0.04, 20, false, false, true, true, "Небо • мягкий"},
-    {8, 3, 17, 0.08, 22, true, false, true, true, "Мята • компактный"},
-    {9, 1, 19, 0.00, 14, false, true, true, false, "Розовый • контраст"},
-    {10, 4, 17, 0.10, 18, false, false, false, true, "Янтарный • спокойный"},
-    {11, 5, 20, 0.06, 24, true, true, true, true, "Орхидея • плотный"},
-    {12, 2, 15, 0.12, 12, true, false, false, false, "Стальной • минимал"},
-    {13, 3, 21, 0.03, 26, false, true, true, true, "Морской • крупный"},
-    {14, 4, 18, 0.15, 16, true, true, false, true, "Карамель • ночной"},
-    {15, 1, 17, 0.00, 18, false, false, true, true, "Material You • классика"},
-}
-for i, preset in ipairs(visualProfiles) do
-    local item = preset
-    addPresetSetting("Визуальный профиль " .. i .. " • " .. item[10],
-        function() return "Применить профиль" end,
-        function()
-            MTYTheme.accentIndex = math.clamp(item[1], 1, #MTYTheme.accents)
-            MTYTheme.fontIndex = item[2]
-            MTYTheme.textSize = item[3]
-            MTYTheme.transparency = item[4]
-            MTYTheme.corner = item[5]
-            MTYTheme.compact = item[6]
-            MTYTheme.highContrast = item[7]
-            MTYTheme.animations = item[8]
-            MTYTheme.glow = item[9]
-        end)
-end
-
--- Всего добавлено: 20 + 10 + 10 + 10 + 10 + 10 + 10 + 10 + 10 = 100 UI-опций.
-assert addedUiOptionCount == 100, "MTY: ожидалось ровно 100 новых UI-опций"
--- ============================================================================
-
-local updateMenuDimensions
 
 local function applyTheme()
     local accent = MTYTheme.accents[MTYTheme.accentIndex]
@@ -4125,11 +3844,7 @@ local function applyTheme()
             if obj ~= titleLabel and obj ~= subtitle and obj ~= statusPill and obj ~= contentTitle and obj ~= contentHint then
                 obj.TextSize = math.max(10, MTYTheme.textSize - 2)
             end
-            if MTYTheme.highContrast then
-                obj.TextColor3 = Color3.new(1, 1, 1)
-            elseif obj ~= titleLabel and obj ~= subtitle and obj ~= statusPill then
-                obj.TextColor3 = MTYTheme.text
-            end
+            if MTYTheme.highContrast then obj.TextColor3 = Color3.new(1, 1, 1) end
         elseif obj:IsA("ScrollingFrame") then
             obj.ScrollBarImageColor3 = accent
         elseif obj:IsA("TextButton") then
@@ -4138,9 +3853,7 @@ local function applyTheme()
             obj.CornerRadius = UDim.new(0, MTYTheme.corner)
         end
     end
-    -- Keep the world-space panel compact at normal distance and preserve the
-    -- small launcher dimensions while minimized.
-    updateMenuDimensions()
+    menuAnchor.Size = Vector3.new(7.2, 5.2, 0.12)
     for _, sc in ipairs(scrolls) do
         local grid = sc:FindFirstChildOfClass("UIGridLayout")
         if grid then
@@ -4159,23 +3872,7 @@ end
 
 local uiScale = Instance.new("UIScale")
 uiScale.Scale = MTYTheme.scale
-uiScale.Parent = root
-
-updateMenuDimensions = function(animate)
-    local width = menuCollapsed and COMPACT_SIZE or PANEL_WIDTH
-    local height = menuCollapsed and COMPACT_SIZE or PANEL_HEIGHT
-    local scale = math.max(0.1, MTYTheme.scale)
-    worldMenu.CanvasSize = Vector2.new(width * scale, height * scale)
-    local targetSize = UDim2.fromOffset(width, height)
-    local targetAnchorSize = Vector3.new((width * scale) / SURFACE_PIXELS_PER_STUD, (height * scale) / SURFACE_PIXELS_PER_STUD, 0.12)
-    if animate and MTYTheme.animations then
-        mtyTween(root, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = targetSize})
-        mtyTween(menuAnchor, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = targetAnchorSize})
-    else
-        root.Size = targetSize
-        menuAnchor.Size = targetAnchorSize
-    end
-end
+uiScale.Parent = mainPanel
 
 local settingsScroll = scrolls[6]
 local function rebuildSettings()
@@ -4196,7 +3893,7 @@ local function rebuildSettings()
         b.AutoButtonColor = false
         b.Parent = settingsScroll
         mtyCorner(b, 15)
-        b.Activated:Connect(function()
+        b.MouseButton1Click:Connect(function()
             local ok, err = pcall(entry.action)
             if not ok then pcall(function() ShowMessage("MTY UI: " .. tostring(err)) end) end
             rebuildSettings()
@@ -4246,68 +3943,16 @@ restoreButton.Parent = root
 mtyCorner(restoreButton, 28)
 mtyStroke(restoreButton, MTYTheme.accents[MTYTheme.accentIndex], 2, 0.05)
 
-hideButton.Activated:Connect(function()
-    if menuCollapsed then return end
-    menuCollapsed = true
+hideButton.MouseButton1Click:Connect(function()
+    mainPanel.Visible = false
     restoreButton.Visible = true
-    restoreButton.Text = "MTY"
-    restoreButton.TextSize = 20
-    updateMenuDimensions(true)
-    if MTYTheme.animations then
-        task.delay(0.12, function()
-            if menuCollapsed and mainPanel and mainPanel.Parent then mainPanel.Visible = false end
-        end)
-    else
-        mainPanel.Visible = false
-    end
 end)
-restoreButton.Activated:Connect(function()
-    if not menuCollapsed then return end
-    menuCollapsed = false
-    mainPanel.Visible = true
+restoreButton.MouseButton1Click:Connect(function()
     restoreButton.Visible = false
-    updateMenuDimensions(true)
+    mainPanel.Visible = true
 end)
 
--- World-space mode is used only in first person. In third person the same
--- root frame is reparented to a ScreenGui, so camera zoom cannot resize or
--- reposition the 3D panel.
-local function isFirstPerson()
-    if player.CameraMode == Enum.CameraMode.LockFirstPerson then return true end
-    local camera = workspace.CurrentCamera
-    local character = player.Character
-    local head = character and character:FindFirstChild("Head")
-    if not camera or not head then return false end
-    return (camera.CFrame.Position - head.Position).Magnitude <= 1.15
-end
-
-local lastDisplayMode = nil
-local function setMenuDisplayMode()
-    if not root or not root.Parent then return end
-    local firstPerson = false
-    local ok, result = pcall(isFirstPerson)
-    if ok then firstPerson = result == true end
-    local desiredMode = firstPerson and "world" or "screen"
-    if desiredMode ~= lastDisplayMode or root.Parent ~= (firstPerson and worldMenu or screenMenu) then
-        if firstPerson then
-            root.Parent = worldMenu
-            root.AnchorPoint = Vector2.new(0, 0)
-            root.Position = UDim2.fromOffset(0, 0)
-            worldMenu.Enabled = true
-            screenMenu.Enabled = false
-        else
-            root.Parent = screenMenu
-            root.AnchorPoint = Vector2.new(0.5, 0.5)
-            root.Position = UDim2.fromScale(0.5, 0.5)
-            worldMenu.Enabled = false
-            screenMenu.Enabled = true
-        end
-        lastDisplayMode = desiredMode
-        updateMenuDimensions(false)
-    end
-end
-
--- Keep the 3D panel attached to the character root, never to the camera.
+-- Keep the menu attached to the character root, never to CurrentCamera.
 local menuFollowConnection
 local currentCharacterRoot = nil
 local function getCharacterRoot()
@@ -4319,10 +3964,9 @@ end
 local function updateCharacterReference(character)
     currentCharacterRoot = character and character:WaitForChild("HumanoidRootPart", 8) or nil
     if currentCharacterRoot then
-        local rootPosition = currentCharacterRoot.Position
-        local forward = currentCharacterRoot.CFrame.LookVector
-        local panelPosition = rootPosition + forward * MTYTheme.followDistance + Vector3.new(0, MTYTheme.followHeight, 0)
-        menuAnchor.CFrame = CFrame.lookAt(panelPosition, rootPosition + Vector3.new(0, 1.2, 0))
+        menuAnchor.CFrame = currentCharacterRoot.CFrame
+            * CFrame.new(0, MTYTheme.followHeight, -MTYTheme.followDistance)
+            * CFrame.Angles(0, math.rad(180), 0)
     end
 end
 
@@ -4337,24 +3981,20 @@ end)
 
 menuFollowConnection = RunService.RenderStepped:Connect(function(dt)
     if not menuAnchor or not menuAnchor.Parent then return end
-    pcall(setMenuDisplayMode)
     if not currentCharacterRoot or not currentCharacterRoot.Parent then
         currentCharacterRoot = getCharacterRoot()
     end
     local characterRoot = currentCharacterRoot
     if not characterRoot then
-        pcall(function() statusPill.Text = "●  НЕТ ПЕРСОНАЖА" end)
+        statusPill.Text = "●  НЕТ ПЕРСОНАЖА"
         return
     end
-    pcall(function()
-        statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
-        local rootPosition = characterRoot.Position
-        local forward = characterRoot.CFrame.LookVector
-        local panelPosition = rootPosition + forward * MTYTheme.followDistance + Vector3.new(0, MTYTheme.followHeight, 0)
-        local target = CFrame.lookAt(panelPosition, rootPosition + Vector3.new(0, 1.2, 0))
-        local alpha = 1 - math.exp(-MTYTheme.followSmoothness * math.min(dt, 0.1))
-        menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
-    end)
+    statusPill.Text = "●  ПЕРСОНАЖ СВЯЗАН"
+    local target = characterRoot.CFrame
+        * CFrame.new(0, MTYTheme.followHeight, -MTYTheme.followDistance)
+        * CFrame.Angles(0, math.rad(180), 0)
+    local alpha = 1 - math.exp(-MTYTheme.followSmoothness * math.min(dt, 0.1))
+    menuAnchor.CFrame = menuAnchor.CFrame:Lerp(target, alpha)
 end)
 
 local function cleanupMTYMenu()
@@ -4362,28 +4002,9 @@ local function cleanupMTYMenu()
     if characterAddedConnection then characterAddedConnection:Disconnect() end
     if menuAnchor and menuAnchor.Parent then menuAnchor:Destroy() end
     if worldMenu and worldMenu.Parent then worldMenu:Destroy() end
-    if screenMenu and screenMenu.Parent then screenMenu:Destroy() end
 end
 
 gui.Destroying:Connect(cleanupMTYMenu)
 
 applyTheme()
-updateMenuDimensions(false)
 setActiveTab(1)
--- Force a visible startup state before the first RenderStepped callback.
-if not isFirstPerson() then
-    root.Parent = screenMenu
-    root.AnchorPoint = Vector2.new(0.5, 0.5)
-    root.Position = UDim2.fromScale(0.5, 0.5)
-    worldMenu.Enabled = false
-    screenMenu.Enabled = true
-    lastDisplayMode = "screen"
-else
-    root.Parent = worldMenu
-    root.AnchorPoint = Vector2.new(0, 0)
-    root.Position = UDim2.fromOffset(0, 0)
-    worldMenu.Enabled = true
-    screenMenu.Enabled = false
-    lastDisplayMode = "world"
-end
-setMenuDisplayMode()
