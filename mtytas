@@ -1,6 +1,7 @@
 --[[ TAS RECORDER v21-FIX ]]
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local PathfindingService = game:GetService("PathfindingService")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local LocalPlayer = Players.LocalPlayer
@@ -891,6 +892,445 @@ local mvSpeed=makeMoveLine("Speed",C_TEXT)
 local mvGround=makeMoveLine("Ground",C_TEXT_D)
 local mvSlide=makeMoveLine("Slide",Color3.fromRGB(255,180,255))
 local mvJumpWin=makeMoveLine("Jump Window",Color3.fromRGB(255,255,100))
+
+-- ===== PAYFINDER AI (route planner / physics-aware preview) =====
+-- This module plans and displays routes only. It never moves the character.
+makeLabel(RightScroll,"PAYFINDER AI",C_TEXT,18,12)
+
+local PayfinderBox=Instance.new("Frame")
+PayfinderBox.Size=UDim2.new(1,0,0,0)
+PayfinderBox.AutomaticSize=Enum.AutomaticSize.Y
+PayfinderBox.BackgroundColor3=C_PANEL
+PayfinderBox.BorderSizePixel=1
+PayfinderBox.BorderColor3=C_BORDER
+PayfinderBox.Parent=RightScroll
+pcall(function() Instance.new("UICorner",PayfinderBox).CornerRadius=UDim.new(0,6) end)
+
+local PayfinderLayout=Instance.new("UIListLayout")
+PayfinderLayout.Padding=UDim.new(0,4)
+PayfinderLayout.Parent=PayfinderBox
+
+local PayfinderPad=Instance.new("UIPadding")
+PayfinderPad.PaddingTop=UDim.new(0,8)
+PayfinderPad.PaddingBottom=UDim.new(0,8)
+PayfinderPad.PaddingLeft=UDim.new(0,8)
+PayfinderPad.PaddingRight=UDim.new(0,8)
+PayfinderPad.Parent=PayfinderBox
+
+local function payLabel(text,height)
+    local l=Instance.new("TextLabel")
+    l.Size=UDim2.new(1,0,0,height or 16)
+    l.BackgroundTransparency=1
+    l.Text=text
+    l.TextColor3=C_TEXT_D
+    l.Font=Enum.Font.Code
+    l.TextSize=9
+    l.TextWrapped=true
+    l.TextYAlignment=Enum.TextYAlignment.Top
+    l.TextXAlignment=Enum.TextXAlignment.Left
+    l.Parent=PayfinderBox
+    return l
+end
+
+local payModeNames={
+    "HYBRID AI",
+    "A* INTELLIGENCE",
+    "SPEED HUNTER AI",
+    "JUMP PREDICTOR AI",
+    "SHORTCUT AI",
+    "ADAPTIVE AI",
+    "MULTI AI"
+}
+local payModeIndex=1
+local payStart=nil
+local payFinish=nil
+local payPathParts={}
+local payPathBusy=false
+
+local PayModeBtn=makeBtn(PayfinderBox,"AI: "..payModeNames[payModeIndex].."  [CHANGE]",26,C_ELEM)
+PayModeBtn.TextSize=9
+local PayStartBtn=makeBtn(PayfinderBox,"SET START = CURRENT POSITION",24,C_ELEM)
+local PayFinishBtn=makeBtn(PayfinderBox,"SET FINISH = CURRENT POSITION",24,C_ELEM)
+local PayFindBtn=makeBtn(PayfinderBox,"FIND OPTIMAL PATH",27,C_ELEM_H)
+local PayClearBtn=makeBtn(PayfinderBox,"CLEAR ROUTE",22,C_ELEM)
+local PayStatus=payLabel("Status: set START and FINISH",30)
+local PayDetails=payLabel("Route: -",68)
+local PayEngineInfo=payLabel("Engine: Roblox PathfindingService + physics heuristics",28)
+local PayMethodInfo=payLabel("AI names are heuristic profiles, not trained neural networks. ETA and jump physics are estimates.",30)
+
+local function payGetRoot()
+    local ch=LocalPlayer.Character
+    return ch and ch:FindFirstChild("HumanoidRootPart")
+end
+
+local function payClearVisuals()
+    for _,obj in ipairs(payPathParts) do
+        if obj and obj.Parent then obj:Destroy() end
+    end
+    table.clear(payPathParts)
+end
+
+local function payMarker(position,color,labelText)
+    local p=Instance.new("Part")
+    p.Name="Payfinder_"..labelText
+    p.Shape=Enum.PartType.Ball
+    p.Size=Vector3.new(1.25,1.25,1.25)
+    p.Anchored=true
+    p.CanCollide=false
+    p.CanTouch=false
+    p.CanQuery=false
+    p.CastShadow=false
+    p.Material=Enum.Material.Neon
+    p.Color=color
+    p.Position=position
+    p.Parent=workspace
+    table.insert(payPathParts,p)
+end
+
+local function payDrawPath(waypoints)
+    payClearVisuals()
+    if #waypoints==0 then return end
+    if payStart then payMarker(payStart,Color3.fromRGB(70,255,120),"START") end
+    if payFinish then payMarker(payFinish,Color3.fromRGB(255,80,80),"FINISH") end
+
+    for i,wp in ipairs(waypoints) do
+        local dot=Instance.new("Part")
+        dot.Name="Payfinder_Waypoint"
+        dot.Shape=Enum.PartType.Ball
+        dot.Size=Vector3.new(0.55,0.55,0.55)
+        dot.Anchored=true
+        dot.CanCollide=false
+        dot.CanTouch=false
+        dot.CanQuery=false
+        dot.CastShadow=false
+        dot.Material=Enum.Material.Neon
+        dot.Color=(wp.Action==Enum.PathWaypointAction.Jump)
+            and Color3.fromRGB(255,190,50)
+            or Color3.fromRGB(70,210,255)
+        dot.Position=wp.Position
+        dot.Parent=workspace
+        table.insert(payPathParts,dot)
+
+        if i>1 then
+            local a=waypoints[i-1].Position
+            local b=wp.Position
+            local delta=b-a
+            local length=delta.Magnitude
+            if length>0.05 then
+                local beam=Instance.new("Part")
+                beam.Name="Payfinder_PathSegment"
+                beam.Size=Vector3.new(0.16,0.16,length)
+                beam.Anchored=true
+                beam.CanCollide=false
+                beam.CanTouch=false
+                beam.CanQuery=false
+                beam.CastShadow=false
+                beam.Material=Enum.Material.Neon
+                beam.Color=Color3.fromRGB(70,210,255)
+                beam.CFrame=CFrame.lookAt((a+b)*0.5,b)
+                beam.Parent=workspace
+                table.insert(payPathParts,beam)
+            end
+        end
+    end
+end
+
+local function payGetMovementProfile()
+    local ch=LocalPlayer.Character
+    local hum=ch and ch:FindFirstChildOfClass("Humanoid")
+    local root=ch and ch:FindFirstChild("HumanoidRootPart")
+    local gravity=math.max(workspace.Gravity,1)
+    local walkSpeed=math.max(hum and hum.WalkSpeed or DEFAULT_WALKSPEED,1)
+    local horizontalSpeed=0
+    if root then
+        local v=root.AssemblyLinearVelocity
+        horizontalSpeed=Vector3.new(v.X,0,v.Z).Magnitude
+    end
+    -- Preserve some current momentum, but do not assume extreme velocity can be held forever.
+    local travelSpeed=math.max(walkSpeed,math.min(horizontalSpeed,walkSpeed*2.5))
+    local jumpVelocity=0
+    if hum then
+        if hum.UseJumpPower then
+            jumpVelocity=math.max(hum.JumpPower,0)
+        else
+            jumpVelocity=math.sqrt(math.max(2*gravity*(hum.JumpHeight or 7.2),0))
+        end
+    else
+        jumpVelocity=DEFAULT_JUMPPOWER
+    end
+    local jumpHeight=(jumpVelocity*jumpVelocity)/(2*gravity)
+    local jumpFlightTime=(2*jumpVelocity)/gravity
+    local jumpRange=travelSpeed*jumpFlightTime*0.85
+    return {
+        character=ch,
+        humanoid=hum,
+        walkSpeed=walkSpeed,
+        speed=math.max(travelSpeed,1),
+        horizontalSpeed=horizontalSpeed,
+        gravity=gravity,
+        jumpVelocity=jumpVelocity,
+        jumpHeight=jumpHeight,
+        jumpFlightTime=jumpFlightTime,
+        jumpRange=jumpRange
+    }
+end
+
+local function payMakeRaycastParams(character)
+    local params=RaycastParams.new()
+    local filterOk=pcall(function()
+        params.FilterType=Enum.RaycastFilterType.Exclude
+    end)
+    if not filterOk then
+        pcall(function() params.FilterType=Enum.RaycastFilterType.Blacklist end)
+    end
+    params.FilterDescendantsInstances=character and {character} or {}
+    params.IgnoreWater=true
+    return params
+end
+
+local function payRouteMetrics(waypoints,profile,rayParams)
+    local metrics={
+        distance=0,jumps=0,turns=0,vertical=0,
+        blockedSegments=0,jumpRisk=0,maxRise=0,
+        eta=0
+    }
+    local probeHeights={1.25,math.max(2.4,(profile.humanoid and profile.humanoid.HipHeight or 2)+0.8)}
+
+    for i,wp in ipairs(waypoints) do
+        if wp.Action==Enum.PathWaypointAction.Jump then
+            metrics.jumps=metrics.jumps+1
+            local nextWp=waypoints[i+1]
+            if nextWp then
+                local a=wp.Position
+                local b=nextWp.Position
+                local horizontal=Vector3.new(b.X-a.X,0,b.Z-a.Z).Magnitude
+                local rise=math.max(0,b.Y-a.Y)
+                metrics.maxRise=math.max(metrics.maxRise,rise)
+                -- Approximate only: actual jump performance depends on air control and game physics.
+                local safeRange=profile.jumpRange*0.8
+                if safeRange<=0 or profile.jumpHeight<=0 then
+                    metrics.jumpRisk=metrics.jumpRisk+5
+                elseif horizontal>safeRange then
+                    metrics.jumpRisk=metrics.jumpRisk+(horizontal-safeRange)/profile.speed
+                end
+                local safeRise=profile.jumpHeight*0.8
+                if rise>safeRise then
+                    metrics.jumpRisk=metrics.jumpRisk+(rise-safeRise)*0.18
+                end
+            end
+        end
+
+        if i>1 then
+            local a=waypoints[i-1].Position
+            local b=wp.Position
+            local delta=b-a
+            local segmentLength=delta.Magnitude
+            metrics.distance=metrics.distance+segmentLength
+            metrics.vertical=metrics.vertical+math.abs(b.Y-a.Y)
+
+            if i>2 then
+                local before=(a-waypoints[i-2].Position)
+                local after=(b-a)
+                if before.Magnitude>0.01 and after.Magnitude>0.01
+                    and before.Unit:Dot(after.Unit)<0.85 then
+                    metrics.turns=metrics.turns+1
+                end
+            end
+
+            -- Two body-height probes catch many wall/overhang intersections missed by a ground ray.
+            if segmentLength>0.3 and rayParams then
+                local blocked=false
+                for _,height in ipairs(probeHeights) do
+                    local origin=a+Vector3.new(0,height,0)
+                    local rayOk,hit=pcall(function()
+                        return workspace:Raycast(origin,delta,rayParams)
+                    end)
+                    if rayOk and hit and hit.Instance then
+                        local collidable=true
+                        pcall(function() collidable=hit.Instance.CanCollide end)
+                        if collidable then
+                            blocked=true
+                            break
+                        end
+                    end
+                end
+                if blocked then metrics.blockedSegments=metrics.blockedSegments+1 end
+            end
+        end
+    end
+
+    -- Travel-time estimate; strategy risk/complexity penalties are added separately.
+    -- Compare every strategy in seconds: MULTI must not compare metres against seconds.
+    metrics.eta=metrics.distance/profile.speed
+    return metrics
+end
+
+local function payScore(modeName,m)
+    local time=m.eta
+    local distanceTime=m.distance
+    local risk=m.jumpRisk
+    local obstacle=m.blockedSegments
+
+    if modeName=="HYBRID AI" then
+        return time+m.jumps*0.18+m.turns*0.10+m.vertical*0.008+obstacle*1.6+risk*4
+    elseif modeName=="A* INTELLIGENCE" then
+        return time+m.turns*0.035+obstacle*2.0+risk*6+distanceTime*0.0005
+    elseif modeName=="SPEED HUNTER AI" then
+        return time+m.jumps*0.05+m.turns*0.025+m.vertical*0.002+obstacle*1.4+risk*3
+    elseif modeName=="JUMP PREDICTOR AI" then
+        return time+m.jumps*0.28+m.turns*0.06+obstacle*1.3+risk*7
+    elseif modeName=="SHORTCUT AI" then
+        return time+m.turns*0.015+m.vertical*0.001+obstacle*2.8+risk*6
+    elseif modeName=="ADAPTIVE AI" then
+        local jumpWeight=(m.jumps>=3) and 0.30 or 0.12
+        local obstacleWeight=(obstacle>0) and 2.8 or 1.2
+        local riskWeight=(risk>0) and 7 or 4
+        return time+m.jumps*jumpWeight+m.turns*0.09+m.vertical*0.004
+            +obstacle*obstacleWeight+risk*riskWeight
+    end
+    return time+obstacle*2+risk*5
+end
+
+local function payCompute(modeName)
+    local configs={
+        ["HYBRID AI"]={radius=2,height=5,spacing=3},
+        ["A* INTELLIGENCE"]={radius=2,height=5,spacing=2},
+        ["SPEED HUNTER AI"]={radius=1.8,height=5,spacing=4},
+        ["JUMP PREDICTOR AI"]={radius=2,height=5,spacing=2.5},
+        ["SHORTCUT AI"]={radius=1.5,height=5,spacing=5},
+        ["ADAPTIVE AI"]={radius=2,height=5,spacing=2}
+    }
+    local modes=(modeName=="MULTI AI") and {
+        "HYBRID AI","A* INTELLIGENCE","SPEED HUNTER AI",
+        "JUMP PREDICTOR AI","SHORTCUT AI","ADAPTIVE AI"
+    } or {modeName}
+
+    local profile=payGetMovementProfile()
+    local rayParams=payMakeRaycastParams(profile.character)
+    local best=nil
+    local bestScore=math.huge
+    local failures={}
+
+    for _,name in ipairs(modes) do
+        local cfg=configs[name]
+        if cfg then
+            local pathOk,pathOrError=pcall(function()
+                local path=PathfindingService:CreatePath({
+                    AgentRadius=cfg.radius,
+                    AgentHeight=cfg.height,
+                    AgentCanJump=true,
+                    AgentCanClimb=true,
+                    WaypointSpacing=cfg.spacing
+                })
+                path:ComputeAsync(payStart,payFinish)
+                return path
+            end)
+
+            if pathOk and pathOrError and pathOrError.Status==Enum.PathStatus.Success then
+                local points=pathOrError:GetWaypoints()
+                if #points>=2 then
+                    local m=payRouteMetrics(points,profile,rayParams)
+                    local score=payScore(name,m)
+                    if score<bestScore then
+                        bestScore=score
+                        best={
+                            name=name,
+                            waypoints=points,
+                            distance=m.distance,
+                            jumps=m.jumps,
+                            turns=m.turns,
+                            blockedSegments=m.blockedSegments,
+                            jumpRisk=m.jumpRisk,
+                            maxRise=m.maxRise,
+                            eta=m.eta,
+                            score=score,
+                            profile=profile
+                        }
+                    end
+                else
+                    table.insert(failures,name..": path has fewer than two waypoints")
+                end
+            else
+                local reason=pathOk and (pathOrError and tostring(pathOrError.Status) or "no path")
+                    or tostring(pathOrError)
+                table.insert(failures,name..": "..reason)
+            end
+        end
+    end
+    return best,failures
+end
+
+PayModeBtn.MouseButton1Click:Connect(function()
+    payModeIndex=payModeIndex%#payModeNames+1
+    PayModeBtn.Text="AI: "..payModeNames[payModeIndex].."  [CHANGE]"
+end)
+
+PayStartBtn.MouseButton1Click:Connect(function()
+    local root=payGetRoot()
+    if not root then PayStatus.Text="Status: character not ready" return end
+    payStart=root.Position
+    PayStatus.Text=string.format("Status: START saved (%.1f, %.1f, %.1f)",payStart.X,payStart.Y,payStart.Z)
+end)
+
+PayFinishBtn.MouseButton1Click:Connect(function()
+    local root=payGetRoot()
+    if not root then PayStatus.Text="Status: character not ready" return end
+    payFinish=root.Position
+    PayStatus.Text=string.format("Status: FINISH saved (%.1f, %.1f, %.1f)",payFinish.X,payFinish.Y,payFinish.Z)
+end)
+
+PayClearBtn.MouseButton1Click:Connect(function()
+    payClearVisuals()
+    payStart=nil
+    payFinish=nil
+    PayStatus.Text="Status: cleared"
+    PayDetails.Text="Route: -"
+    PayEngineInfo.Text="Engine: Roblox PathfindingService + physics heuristics"
+end)
+
+PayFindBtn.MouseButton1Click:Connect(function()
+    if payPathBusy then return end
+    if not payStart or not payFinish then
+        PayStatus.Text="Status: set START and FINISH first"
+        return
+    end
+    if (payFinish-payStart).Magnitude<0.5 then
+        PayStatus.Text="Status: START and FINISH are too close"
+        return
+    end
+
+    local selectedMode=payModeNames[payModeIndex]
+    payPathBusy=true
+    PayFindBtn.Text="CALCULATING..."
+    PayStatus.Text="Status: calculating "..selectedMode
+    task.spawn(function()
+        local ok,result,failures=pcall(payCompute,selectedMode)
+        if ok and result then
+            payDrawPath(result.waypoints)
+            PayStatus.Text="Status: path found by "..result.name
+            PayDetails.Text=string.format(
+                "Distance: %.1f | ETA*: %.1fs\nJumps: %d | Turns: %d | Obstructed: %d\nJump range*: %.1f | Jump height*: %.1f | Risk: %.2f",
+                result.distance,result.eta,result.jumps,result.turns,result.blockedSegments,
+                result.profile.jumpRange,result.profile.jumpHeight,result.jumpRisk
+            )
+            PayEngineInfo.Text=string.format("Score: %.2fs | %d waypoints | mode: %s",result.score,#result.waypoints,result.name)
+            pushEvent("PAYFINDER: route calculated ("..result.name..")",Color3.fromRGB(100,220,255))
+        else
+            payClearVisuals()
+            if ok then
+                PayStatus.Text="Status: no valid path for selected profile"
+                local reason=(failures and failures[1]) or "No route returned by PathfindingService"
+                PayDetails.Text="Try another AI mode or move the endpoints.\n"..reason
+                PayEngineInfo.Text="MULTI compares all successful profiles on the same seconds-based score."
+            else
+                PayStatus.Text="Status: error - "..tostring(result)
+                PayDetails.Text="Path calculation failed. Check character and endpoint positions."
+            end
+        end
+        payPathBusy=false
+        PayFindBtn.Text="FIND OPTIMAL PATH"
+    end)
+end)
 
 -- ===== ROTATOR =====
 makeLabel(RightScroll,"ROTATOR",C_TEXT,16,12)
