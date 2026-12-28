@@ -74,7 +74,6 @@ local steppingForward=false
 local sessionWasSlowRecorded=true
 local lastTrajUpdate=0
 local refreshTickEditor=nil
-local noAnimatedPlayback=false
 
 local function disableAutoJump(char)
     local h=char:WaitForChild("Humanoid",5)
@@ -123,7 +122,7 @@ end
 
 -- ===== GUI ROOT =====
 local ScreenGui=Instance.new("ScreenGui")
-ScreenGui.Name="TAS_Recorder_UI_v24"
+ScreenGui.Name="TAS_Recorder_UI_v21"
 ScreenGui.ResetOnSpawn=false
 pcall(function()
     if typeof(gethui)=="function" then ScreenGui.Parent=gethui()
@@ -306,7 +305,7 @@ local TitleLabel=Instance.new("TextLabel")
 TitleLabel.Size=UDim2.new(0.6,0,1,0)
 TitleLabel.Position=UDim2.new(0.02,0,0,0)
 TitleLabel.BackgroundTransparency=1
-TitleLabel.Text="TAS Recorder v23"
+TitleLabel.Text="TAS Recorder v21"
 TitleLabel.TextColor3=C_TEXT
 TitleLabel.Font=Enum.Font.Code
 TitleLabel.TextSize=14
@@ -459,7 +458,7 @@ local StepForwardBtn=makeRowBtn(stepRow,"STEP >>",0.5,C_ELEM)
 local ClearBtn=makeBtn(LeftScroll,"CLEAR",22,C_ELEM)
 
 -- ===== TAS TICK EDITOR =====
-local TickEditorHeader=makeBtn(LeftScroll,"TICK EDITOR  |  0 TICKS",26,C_ELEM)
+makeLabel(LeftScroll,"TAS TICK EDITOR",C_TEXT,18,12)
 local TickEditorBox=Instance.new("Frame")
 TickEditorBox.Size=UDim2.new(1,0,0,0)
 TickEditorBox.AutomaticSize=Enum.AutomaticSize.Y
@@ -479,49 +478,7 @@ TickEditorPad.PaddingLeft=UDim.new(0,7)
 TickEditorPad.PaddingRight=UDim.new(0,7)
 TickEditorPad.Parent=TickEditorBox
 
--- Separate post-recording tick editor panel.
-local TickEditorWindow=Instance.new("Frame")
-TickEditorWindow.Name="TASTickEditorWindow"
-TickEditorWindow.Size=UDim2.new(0,340,0,0)
-TickEditorWindow.AutomaticSize=Enum.AutomaticSize.Y
-TickEditorWindow.Position=UDim2.new(0.5,-170,0.18,0)
-TickEditorWindow.BackgroundColor3=C_PANEL
-TickEditorWindow.BorderSizePixel=1
-TickEditorWindow.BorderColor3=C_BORDER
-TickEditorWindow.Visible=false
-TickEditorWindow.ZIndex=20
-TickEditorWindow.Parent=ScreenGui
-pcall(function() Instance.new("UICorner",TickEditorWindow).CornerRadius=UDim.new(0,8) end)
-local TickWindowTitle=makeLabel(TickEditorWindow,"TAS TICK EDITOR  |  POST RECORD",C_TEXT,24,12)
-TickWindowTitle.Position=UDim2.new(0,8,0,0)
-TickWindowTitle.Size=UDim2.new(1,-16,0,24)
-TickWindowTitle.ZIndex=21
-TickEditorBox.Parent=TickEditorWindow
-TickEditorBox.Size=UDim2.new(1,-12,0,0)
-TickEditorBox.Position=UDim2.new(0,6,0,28)
-TickEditorBox.ZIndex=21
-local TickWindowPad=Instance.new("UIPadding")
-TickWindowPad.PaddingBottom=UDim.new(0,8)
-TickWindowPad.Parent=TickEditorWindow
-local TickEditorStatus
-local function showTickEditorWindow(show)
-    if show then
-        if #frames==0 then
-            TickEditorStatus.Text="No ticks yet. Record or load a TAS first."
-        else
-            refreshTickEditor(currentFrame)
-        end
-    end
-    TickEditorWindow.Visible=show
-    MainFrame.Visible=not show
-end
-
--- The editor is opened manually from the main menu; stopping a recording never opens it.
-TickEditorHeader.MouseButton1Click:Connect(function()
-    showTickEditorWindow(true)
-end)
-
-TickEditorStatus=makeLabel(TickEditorBox,"Select a loaded TAS tick.",C_TEXT_D,18,10)
+local TickEditorStatus=makeLabel(TickEditorBox,"Select a loaded TAS tick.",C_TEXT_D,18,10)
 local TickIndexBox=makeTextBox(TickEditorBox,"Tick number","1")
 local TickNavRow=makeRow(TickEditorBox,25)
 local TickPrevBtn=makeRowBtn(TickNavRow,"PREV",0.33,C_ELEM)
@@ -547,11 +504,6 @@ local TickApplyBtn=makeBtn(TickEditorBox,"APPLY CHANGES TO THIS TICK",25,C_ELEM_
 local TickPreviewBtn=makeBtn(TickEditorBox,"PREVIEW THIS TICK IN GAME",24,C_ELEM)
 local TickSaveHint=makeLabel(TickEditorBox,"After editing, press the main SAVE button to overwrite/export the TAS.",C_TEXT_D,28,9)
 TickSaveHint.TextWrapped=true
-local StartFromTickBtn=makeBtn(TickEditorBox,"START RECORDING FROM THIS TICK",26,C_ELEM_H)
-local TickMainMenuBtn=makeBtn(TickEditorBox,"BACK TO MAIN MENU",22,C_ELEM)
-TickMainMenuBtn.MouseButton1Click:Connect(function()
-    showTickEditorWindow(false)
-end)
 
 makeLabel(LeftScroll,"FILES ("..FOLDER..")",C_TEXT,14,10)
 local SaveNameBox=makeTextBox(LeftScroll,"имя...")
@@ -713,38 +665,6 @@ refreshFileList()
 
 -- ===== VISUALS BUTTONS =====
 makeLabel(LeftScroll,"VISUALS",C_TEXT,16,12)
-local NoAnimBtn=makeBtn(LeftScroll,"NO ANIMATED PLAYBACK: OFF",22,C_ELEM)
-NoAnimBtn.MouseButton1Click:Connect(function()
-    noAnimatedPlayback=not noAnimatedPlayback
-    NoAnimBtn.Text="NO ANIMATED PLAYBACK: "..(noAnimatedPlayback and "ON" or "OFF")
-    NoAnimBtn.BackgroundColor3=noAnimatedPlayback and C_ELEM_H or C_ELEM
-end)
-local themeIndex=1
-local themeColors={
-    {bg=Color3.fromRGB(0,0,0),panel=Color3.fromRGB(10,10,10),elem=Color3.fromRGB(18,18,18),hover=Color3.fromRGB(28,28,28),border=Color3.fromRGB(60,60,60)},
-    {bg=Color3.fromRGB(10,18,32),panel=Color3.fromRGB(15,28,48),elem=Color3.fromRGB(24,43,68),hover=Color3.fromRGB(35,62,94),border=Color3.fromRGB(65,105,145)},
-    {bg=Color3.fromRGB(28,10,30),panel=Color3.fromRGB(42,16,46),elem=Color3.fromRGB(58,24,62),hover=Color3.fromRGB(82,34,88),border=Color3.fromRGB(135,70,145)},
-    {bg=Color3.fromRGB(10,28,20),panel=Color3.fromRGB(16,42,30),elem=Color3.fromRGB(24,58,40),hover=Color3.fromRGB(34,82,56),border=Color3.fromRGB(65,140,95)}
-}
-local ThemeBtn=makeBtn(LeftScroll,"MENU COLOR: BLACK",22,C_ELEM)
-ThemeBtn.MouseButton1Click:Connect(function()
-    themeIndex=themeIndex%#themeColors+1
-    local t=themeColors[themeIndex]
-    C_BG,C_PANEL,C_ELEM,C_ELEM_H,C_BORDER=t.bg,t.panel,t.elem,t.hover,t.border
-    MainFrame.BackgroundColor3=C_BG
-    TickEditorWindow.BackgroundColor3=C_PANEL
-    TickEditorBox.BackgroundColor3=C_PANEL
-    for _,obj in ipairs(ScreenGui:GetDescendants()) do
-        if obj:IsA("ScrollingFrame") or obj:IsA("Frame") then
-            if obj~=MainFrame and obj~=TickEditorWindow and obj~=TickEditorBox then
-                if obj.BackgroundTransparency<1 then obj.BackgroundColor3=C_PANEL end
-            end
-        elseif obj:IsA("TextButton") then
-            obj.BackgroundColor3=C_ELEM
-        end
-    end
-    ThemeBtn.Text="MENU COLOR: "..({"BLACK","BLUE","PURPLE","GREEN"})[themeIndex]
-end)
 local TrailBtn=makeBtn(LeftScroll,"TRAIL: OFF",22,C_ELEM)
 TrailBtn.MouseButton1Click:Connect(function()
     showTrail=not showTrail
@@ -1646,28 +1566,6 @@ local function applySlowmoPhysics(enable)
         end
     end
 end
-local savedAnimateDisabled=nil
-local function setNoAnimatedPlayback(enabled)
-    local ch=LocalPlayer.Character
-    local hum=ch and ch:FindFirstChildOfClass("Humanoid")
-    local animate=ch and ch:FindFirstChild("Animate")
-    if enabled then
-        if animate and savedAnimateDisabled==nil then savedAnimateDisabled=animate.Disabled end
-        if animate then animate.Disabled=true end
-        if hum then
-            local animator=hum:FindFirstChildOfClass("Animator")
-            if animator then
-                for _,track in ipairs(animator:GetPlayingAnimationTracks()) do
-                    pcall(function() track:Stop(0) end)
-                end
-            end
-        end
-    else
-        if animate and savedAnimateDisabled~=nil then animate.Disabled=savedAnimateDisabled end
-        savedAnimateDisabled=nil
-    end
-end
-
 local function setAnimSpeed(speed)
     local ch=LocalPlayer.Character
     if not ch then return end
@@ -1882,9 +1780,8 @@ local function startPlaybackLoop()
     if recording or #frames==0 then return end
     if loopConnection then loopConnection:Disconnect() end
     playing=true
-    if currentFrame<1 or currentFrame>#frames then currentFrame=1 end
+    currentFrame=1
     PlaybackBtn.Text="STOP PLAY"
-    setNoAnimatedPlayback(noAnimatedPlayback)
     applySlowmoPhysics(false)
     forceUnpause()
     local sc=sessionWasSlowRecorded and (1/SLOW_SCALE) or 1
@@ -1899,7 +1796,6 @@ local function startPlaybackLoop()
             else
                 playing=false
                 setAnimSpeed(1)
-                setNoAnimatedPlayback(false)
                 PlaybackBtn.Text="PLAYBACK"
                 if loopConnection then loopConnection:Disconnect() end
             end
@@ -1972,7 +1868,6 @@ RecBtn.MouseButton1Click:Connect(function()
     if not recording then
         runCountdown(function()
             recording=true
-            showTickEditorWindow(false)
             sessionWasSlowRecorded=true
             frames={}
             currentFrame=1
@@ -1985,13 +1880,8 @@ RecBtn.MouseButton1Click:Connect(function()
     else
         recording=false
         RecBtn.Text="RECORD"
-        TickEditorHeader.Text=string.format("TICK EDITOR  |  %d TICKS",#frames)
         applySlowmoPhysics(false)
         if loopConnection then loopConnection:Disconnect() end
-        refreshTickEditor(currentFrame)
-        TickEditorStatus.Text=string.format("Recording saved: %d ticks. Open TICK EDITOR when ready.",#frames)
-        TickEditorHeader.Text=string.format("TICK EDITOR  |  %d TICKS",#frames)
-        showTickEditorWindow(false)
     end
 end)
 
@@ -2000,7 +1890,6 @@ ResumeBtn.MouseButton1Click:Connect(function()
         playing=false
         if loopConnection then loopConnection:Disconnect() end
         setAnimSpeed(1)
-        setNoAnimatedPlayback(false)
         PlaybackBtn.Text="PLAYBACK"
     end
     if not recording then
@@ -2014,7 +1903,6 @@ ResumeBtn.MouseButton1Click:Connect(function()
     else
         recording=false
         ResumeBtn.Text="RESUME"
-        TickEditorHeader.Text=string.format("TICK EDITOR  |  %d TICKS",#frames)
         applySlowmoPhysics(false)
         if loopConnection then loopConnection:Disconnect() end
     end
@@ -2025,7 +1913,6 @@ PlaybackBtn.MouseButton1Click:Connect(function()
     if playing then
         playing=false
         setAnimSpeed(1)
-        setNoAnimatedPlayback(false)
         PlaybackBtn.Text="PLAYBACK"
         if loopConnection then loopConnection:Disconnect() end
     else
@@ -2033,30 +1920,11 @@ PlaybackBtn.MouseButton1Click:Connect(function()
     end
 end)
 
-StartFromTickBtn.MouseButton1Click:Connect(function()
-    if recording or playing or #frames==0 then return end
-    local index=tonumber(TickIndexBox.Text)
-    if not index or index%1~=0 or index<1 or index>#frames then
-        TickEditorStatus.Text="Invalid tick. Choose 1-"..#frames.."."
-        return
-    end
-    currentFrame=index
-    truncateFutureFrames()
-    recording=true
-    sessionWasSlowRecorded=true
-    RecBtn.Text="STOP REC"
-    showTickEditorWindow(false)
-    forceUnpause()
-    applySlowmoPhysics(true)
-    startRecordingLoop()
-    TickEditorStatus.Text="Recording continued from tick "..index
-end)
 ClearBtn.MouseButton1Click:Connect(function()
     if recording or playing then return end
     frames={}
     currentFrame=1
     updateFrameCounter()
-    TickEditorHeader.Text="TICK EDITOR  |  0 TICKS"
     if refreshTickEditor then refreshTickEditor(1) end
 end)
 
@@ -2504,4 +2372,4 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 updateFrameCounter()
-print("[TAS Recorder v23-FIX] loaded.")
+print("[TAS Recorder v21-FIX] loaded.")
