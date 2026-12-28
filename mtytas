@@ -73,6 +73,7 @@ local steppingBack=false
 local steppingForward=false
 local sessionWasSlowRecorded=true
 local lastTrajUpdate=0
+local refreshTickEditor=nil
 
 local function disableAutoJump(char)
     local h=char:WaitForChild("Humanoid",5)
@@ -453,7 +454,56 @@ local ResumeBtn=makeRowBtn(pauseRow,"RESUME",0.5,C_ELEM)
 local stepRow=makeRow(LeftScroll,24)
 local StepBackBtn=makeRowBtn(stepRow,"<< STEP",0.5,C_ELEM)
 local StepForwardBtn=makeRowBtn(stepRow,"STEP >>",0.5,C_ELEM)
+
 local ClearBtn=makeBtn(LeftScroll,"CLEAR",22,C_ELEM)
+
+-- ===== TAS TICK EDITOR =====
+makeLabel(LeftScroll,"TAS TICK EDITOR",C_TEXT,18,12)
+local TickEditorBox=Instance.new("Frame")
+TickEditorBox.Size=UDim2.new(1,0,0,0)
+TickEditorBox.AutomaticSize=Enum.AutomaticSize.Y
+TickEditorBox.BackgroundColor3=C_PANEL
+TickEditorBox.BorderSizePixel=1
+TickEditorBox.BorderColor3=C_BORDER
+TickEditorBox.Parent=LeftScroll
+pcall(function() Instance.new("UICorner",TickEditorBox).CornerRadius=UDim.new(0,6) end)
+
+local TickEditorLayout=Instance.new("UIListLayout")
+TickEditorLayout.Padding=UDim.new(0,4)
+TickEditorLayout.Parent=TickEditorBox
+local TickEditorPad=Instance.new("UIPadding")
+TickEditorPad.PaddingTop=UDim.new(0,7)
+TickEditorPad.PaddingBottom=UDim.new(0,7)
+TickEditorPad.PaddingLeft=UDim.new(0,7)
+TickEditorPad.PaddingRight=UDim.new(0,7)
+TickEditorPad.Parent=TickEditorBox
+
+local TickEditorStatus=makeLabel(TickEditorBox,"Select a loaded TAS tick.",C_TEXT_D,18,10)
+local TickIndexBox=makeTextBox(TickEditorBox,"Tick number","1")
+local TickNavRow=makeRow(TickEditorBox,25)
+local TickPrevBtn=makeRowBtn(TickNavRow,"PREV",0.33,C_ELEM)
+local TickGoBtn=makeRowBtn(TickNavRow,"GO",0.34,C_ELEM_H)
+local TickNextBtn=makeRowBtn(TickNavRow,"NEXT",0.33,C_ELEM)
+
+local TickPositionBox
+local TickRotationBox
+local TickVelocityBox
+local TickAngularBox
+
+local function makeTickField(parent,labelText,placeholder)
+    makeLabel(parent,labelText,C_TEXT_D,13,9)
+    return makeTextBox(parent,placeholder)
+end
+
+TickPositionBox=makeTickField(TickEditorBox,"POSITION  X,Y,Z","0, 0, 0")
+TickRotationBox=makeTickField(TickEditorBox,"ROTATION  X,Y,Z (degrees)","0, 0, 0")
+TickVelocityBox=makeTickField(TickEditorBox,"VELOCITY  X,Y,Z","0, 0, 0")
+TickAngularBox=makeTickField(TickEditorBox,"ANGULAR VELOCITY  X,Y,Z","0, 0, 0")
+
+local TickApplyBtn=makeBtn(TickEditorBox,"APPLY CHANGES TO THIS TICK",25,C_ELEM_H)
+local TickPreviewBtn=makeBtn(TickEditorBox,"PREVIEW THIS TICK IN GAME",24,C_ELEM)
+local TickSaveHint=makeLabel(TickEditorBox,"After editing, press the main SAVE button to overwrite/export the TAS.",C_TEXT_D,28,9)
+TickSaveHint.TextWrapped=true
 
 makeLabel(LeftScroll,"FILES ("..FOLDER..")",C_TEXT,14,10)
 local SaveNameBox=makeTextBox(LeftScroll,"имя...")
@@ -565,6 +615,7 @@ local function refreshFileList()
                 end
                 currentFrame=1
                 updateFrameCounter()
+                if refreshTickEditor then refreshTickEditor(1) end
                 SaveNameBox.Text=display
                 RecordSpeedBox.Text=tostring(SLOW_SCALE)
             end)
@@ -1553,7 +1604,135 @@ local function applyFrame(idx)
         end
     end
     updateFrameCounter()
+    if refreshTickEditor and not playing then
+        refreshTickEditor(idx)
+    end
 end
+
+-- Parse exactly three finite numeric components from an editor field.
+local function parseTickVector(box)
+    local values={}
+    for token in string.gmatch(box.Text,"[^,]+") do
+        local n=tonumber((token:gsub("^%s+",""):gsub("%s+$","")))
+        if not n or n~=n or math.abs(n)>1000000 then return nil end
+        table.insert(values,n)
+    end
+    if #values~=3 then return nil end
+    return Vector3.new(values[1],values[2],values[3])
+end
+
+local function formatTickVector(v)
+    return string.format("%.5f, %.5f, %.5f",v.X,v.Y,v.Z)
+end
+
+refreshTickEditor=function(index)
+    if #frames==0 then
+        TickEditorStatus.Text="No TAS loaded."
+        TickIndexBox.Text="0"
+        return
+    end
+
+    index=math.clamp(math.floor(tonumber(index) or currentFrame or 1),1,#frames)
+    local d=frames[index]
+    local pos=d.cframe.Position
+    local rx,ry,rz=d.cframe:ToOrientation()
+
+    TickIndexBox.Text=tostring(index)
+    TickPositionBox.Text=formatTickVector(pos)
+    TickRotationBox.Text=string.format("%.4f, %.4f, %.4f",
+        math.deg(rx),math.deg(ry),math.deg(rz))
+    TickVelocityBox.Text=formatTickVector(d.velocity)
+    TickAngularBox.Text=formatTickVector(d.rotVelocity)
+    TickEditorStatus.Text=string.format("Editing tick %d / %d",index,#frames)
+end
+
+local function goToEditorTick()
+    if #frames==0 then
+        TickEditorStatus.Text="Load or record a TAS first."
+        return
+    end
+    local index=tonumber(TickIndexBox.Text)
+    if not index or index%1~=0 or index<1 or index>#frames then
+        TickEditorStatus.Text="Invalid tick. Use 1-"..#frames.."."
+        return
+    end
+    currentFrame=index
+    refreshTickEditor(index)
+    updateFrameCounter()
+end
+
+TickPrevBtn.MouseButton1Click:Connect(function()
+    if #frames==0 then return end
+    local index=math.max(1,math.floor(tonumber(TickIndexBox.Text) or currentFrame)-1)
+    TickIndexBox.Text=tostring(index)
+    goToEditorTick()
+end)
+
+TickNextBtn.MouseButton1Click:Connect(function()
+    if #frames==0 then return end
+    local index=math.min(#frames,math.floor(tonumber(TickIndexBox.Text) or currentFrame)+1)
+    TickIndexBox.Text=tostring(index)
+    goToEditorTick()
+end)
+
+TickGoBtn.MouseButton1Click:Connect(goToEditorTick)
+TickIndexBox.FocusLost:Connect(goToEditorTick)
+
+TickApplyBtn.MouseButton1Click:Connect(function()
+    if recording or playing then
+        TickEditorStatus.Text="Stop recording/playback before editing."
+        return
+    end
+    if #frames==0 then
+        TickEditorStatus.Text="No TAS loaded."
+        return
+    end
+
+    local index=tonumber(TickIndexBox.Text)
+    if not index or index%1~=0 or index<1 or index>#frames then
+        TickEditorStatus.Text="Invalid tick number."
+        return
+    end
+
+    local pos=parseTickVector(TickPositionBox)
+    local rot=parseTickVector(TickRotationBox)
+    local vel=parseTickVector(TickVelocityBox)
+    local ang=parseTickVector(TickAngularBox)
+    if not pos or not rot or not vel or not ang then
+        TickEditorStatus.Text="Invalid data. Each field needs 3 numbers."
+        return
+    end
+
+    local old=frames[index]
+    local newCFrame=CFrame.new(pos)*CFrame.fromOrientation(
+        math.rad(rot.X),math.rad(rot.Y),math.rad(rot.Z)
+    )
+    frames[index]={
+        cframe=newCFrame,
+        velocity=vel,
+        rotVelocity=ang
+    }
+
+    currentFrame=index
+    refreshTickEditor(index)
+    updateFrameCounter()
+    TickEditorStatus.Text=string.format("Tick %d modified. Press SAVE to keep it.",index)
+end)
+
+TickPreviewBtn.MouseButton1Click:Connect(function()
+    if recording or playing then
+        TickEditorStatus.Text="Stop recording/playback before preview."
+        return
+    end
+    goToEditorTick()
+    if #frames>0 then
+        local index=math.clamp(math.floor(tonumber(TickIndexBox.Text) or 1),1,#frames)
+        forcePause()
+        applyFrame(index)
+        TickEditorStatus.Text=string.format("Previewing tick %d / %d",index,#frames)
+    end
+end)
+
 local function forceUnpause()
     isPaused=false
     PauseBtn.Text="PAUSE"
@@ -1746,6 +1925,7 @@ ClearBtn.MouseButton1Click:Connect(function()
     frames={}
     currentFrame=1
     updateFrameCounter()
+    if refreshTickEditor then refreshTickEditor(1) end
 end)
 
 -- ===== WALLHOP =====
