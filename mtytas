@@ -123,7 +123,7 @@ end
 
 -- ===== GUI ROOT =====
 local ScreenGui=Instance.new("ScreenGui")
-ScreenGui.Name="TAS_Recorder_UI_v23"
+ScreenGui.Name="TAS_Recorder_UI_v24"
 ScreenGui.ResetOnSpawn=false
 pcall(function()
     if typeof(gethui)=="function" then ScreenGui.Parent=gethui()
@@ -459,7 +459,7 @@ local StepForwardBtn=makeRowBtn(stepRow,"STEP >>",0.5,C_ELEM)
 local ClearBtn=makeBtn(LeftScroll,"CLEAR",22,C_ELEM)
 
 -- ===== TAS TICK EDITOR =====
-local TickEditorHeader=makeLabel(LeftScroll,"TAS TICK EDITOR (opens after STOP REC)",C_TEXT,18,12)
+local TickEditorHeader=makeBtn(LeftScroll,"TICK EDITOR  |  0 TICKS",26,C_ELEM)
 local TickEditorBox=Instance.new("Frame")
 TickEditorBox.Size=UDim2.new(1,0,0,0)
 TickEditorBox.AutomaticSize=Enum.AutomaticSize.Y
@@ -503,12 +503,25 @@ TickEditorBox.ZIndex=21
 local TickWindowPad=Instance.new("UIPadding")
 TickWindowPad.PaddingBottom=UDim.new(0,8)
 TickWindowPad.Parent=TickEditorWindow
+local TickEditorStatus
 local function showTickEditorWindow(show)
+    if show then
+        if #frames==0 then
+            TickEditorStatus.Text="No ticks yet. Record or load a TAS first."
+        else
+            refreshTickEditor(currentFrame)
+        end
+    end
     TickEditorWindow.Visible=show
     MainFrame.Visible=not show
 end
 
-local TickEditorStatus=makeLabel(TickEditorBox,"Select a loaded TAS tick.",C_TEXT_D,18,10)
+-- The editor is opened manually from the main menu; stopping a recording never opens it.
+TickEditorHeader.MouseButton1Click:Connect(function()
+    showTickEditorWindow(true)
+end)
+
+TickEditorStatus=makeLabel(TickEditorBox,"Select a loaded TAS tick.",C_TEXT_D,18,10)
 local TickIndexBox=makeTextBox(TickEditorBox,"Tick number","1")
 local TickNavRow=makeRow(TickEditorBox,25)
 local TickPrevBtn=makeRowBtn(TickNavRow,"PREV",0.33,C_ELEM)
@@ -536,6 +549,9 @@ local TickSaveHint=makeLabel(TickEditorBox,"After editing, press the main SAVE b
 TickSaveHint.TextWrapped=true
 local StartFromTickBtn=makeBtn(TickEditorBox,"START RECORDING FROM THIS TICK",26,C_ELEM_H)
 local TickMainMenuBtn=makeBtn(TickEditorBox,"BACK TO MAIN MENU",22,C_ELEM)
+TickMainMenuBtn.MouseButton1Click:Connect(function()
+    showTickEditorWindow(false)
+end)
 
 makeLabel(LeftScroll,"FILES ("..FOLDER..")",C_TEXT,14,10)
 local SaveNameBox=makeTextBox(LeftScroll,"имя...")
@@ -1969,11 +1985,13 @@ RecBtn.MouseButton1Click:Connect(function()
     else
         recording=false
         RecBtn.Text="RECORD"
+        TickEditorHeader.Text=string.format("TICK EDITOR  |  %d TICKS",#frames)
         applySlowmoPhysics(false)
         if loopConnection then loopConnection:Disconnect() end
         refreshTickEditor(currentFrame)
-        TickEditorStatus.Text=string.format("Recording saved: %d ticks. Select a tick to branch.",#frames)
-        showTickEditorWindow(true)
+        TickEditorStatus.Text=string.format("Recording saved: %d ticks. Open TICK EDITOR when ready.",#frames)
+        TickEditorHeader.Text=string.format("TICK EDITOR  |  %d TICKS",#frames)
+        showTickEditorWindow(false)
     end
 end)
 
@@ -1996,6 +2014,7 @@ ResumeBtn.MouseButton1Click:Connect(function()
     else
         recording=false
         ResumeBtn.Text="RESUME"
+        TickEditorHeader.Text=string.format("TICK EDITOR  |  %d TICKS",#frames)
         applySlowmoPhysics(false)
         if loopConnection then loopConnection:Disconnect() end
     end
@@ -2032,15 +2051,12 @@ StartFromTickBtn.MouseButton1Click:Connect(function()
     startRecordingLoop()
     TickEditorStatus.Text="Recording continued from tick "..index
 end)
-TickMainMenuBtn.MouseButton1Click:Connect(function()
-    showTickEditorWindow(false)
-end)
-
 ClearBtn.MouseButton1Click:Connect(function()
     if recording or playing then return end
     frames={}
     currentFrame=1
     updateFrameCounter()
+    TickEditorHeader.Text="TICK EDITOR  |  0 TICKS"
     if refreshTickEditor then refreshTickEditor(1) end
 end)
 
