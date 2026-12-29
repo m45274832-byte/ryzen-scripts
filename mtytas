@@ -4,7 +4,8 @@ local RunService = game:GetService("RunService")
 local PathfindingService = game:GetService("PathfindingService")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
-local LocalPlayer = Players.LocalPlayer
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+if not LocalPlayer then error('[TAS Recorder] LocalPlayer is unavailable. Run this as a client script.') end
 
 -- ===== КОНСТАНТЫ =====
 local DEFAULT_GRAVITY = 196.2
@@ -189,16 +190,31 @@ local function makeTopOnlyDraggable(targetFrame, dragBar)
 end
 
 -- ===== GUI ROOT =====
+pcall(function()
+    local oldRoot=nil
+    if typeof(gethui)=="function" then oldRoot=gethui() end
+    if not oldRoot then oldRoot=LocalPlayer:FindFirstChildOfClass("PlayerGui") end
+    if oldRoot then
+        local oldGui=oldRoot:FindFirstChild("TAS_Recorder_UI_v24")
+        if oldGui then oldGui:Destroy() end
+    end
+end)
 local ScreenGui=Instance.new("ScreenGui")
 ScreenGui.Name="TAS_Recorder_UI_v24"
 ScreenGui.ResetOnSpawn=false
+local guiParent=nil
 pcall(function()
-    if typeof(gethui)=="function" then ScreenGui.Parent=gethui()
-    else ScreenGui.Parent=game:GetService("CoreGui") end
+    if typeof(gethui)=="function" then
+        guiParent=gethui()
+    end
 end)
-if not ScreenGui.Parent then
-    pcall(function() ScreenGui.Parent=LocalPlayer:WaitForChild("PlayerGui") end)
+if not guiParent then
+    pcall(function() guiParent=LocalPlayer:WaitForChild("PlayerGui",10) end)
 end
+if not guiParent then
+    error("[TAS Recorder] Could not access gethui() or PlayerGui.")
+end
+ScreenGui.Parent=guiParent
 
 -- ===== HELPERS =====
 local function makeBtn(p,t,h,c)
@@ -613,6 +629,7 @@ local TickHistoryRow=makeRow(TickEditorBox,23)
 local TickUndoBtn=makeRowBtn(TickHistoryRow,"UNDO EDIT",0.5,C_ELEM)
 local TickRedoBtn=makeRowBtn(TickHistoryRow,"REDO EDIT",0.5,C_ELEM)
 local TickPreviewBtn=makeBtn(TickEditorBox,"PREVIEW THIS TICK IN GAME",24,C_ELEM)
+local forcePause
 local TickSaveHint=makeLabel(TickEditorBox,"After editing, press the main SAVE button to overwrite/export the TAS.",C_TEXT_D,28,9)
 TickSaveHint.TextWrapped=true
 
@@ -1953,7 +1970,7 @@ local function forceUnpause()
         ch.HumanoidRootPart.Anchored=false
     end
 end
-local function forcePause()
+forcePause=function()
     if not isPaused then
         isPaused=true
         PauseBtn.Text="UNPAUSE"
