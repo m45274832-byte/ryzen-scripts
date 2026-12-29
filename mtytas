@@ -1,4 +1,4 @@
---[[ TAS RECORDER v21-FIX ]]
+--[[ TAS RECORDER v23 INPUT/PAUSE/CAMERA ]]
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -74,8 +74,6 @@ local loopConnection=nil
 local steppingBack=false
 local steppingForward=false
 local sessionWasSlowRecorded=true
-local heldInputs={}
-local inputHistoryEnabled=true
 local saveStates={}
 local MAX_SAVE_STATES=5
 local lastTrajUpdate=0
@@ -257,37 +255,8 @@ local function makeToggle(parent,text,init,cb)
     return {get=function() return v end,set=function(n) v=n upd() end}
 end
 
--- ===== INPUT TRACKING =====
-local function inputName(input)
-    if input.UserInputType==Enum.UserInputType.Keyboard then
-        return input.KeyCode.Name
-    elseif input.UserInputType==Enum.UserInputType.MouseButton1 then
-        return "Mouse1"
-    elseif input.UserInputType==Enum.UserInputType.MouseButton2 then
-        return "Mouse2"
-    elseif input.UserInputType==Enum.UserInputType.MouseButton3 then
-        return "Mouse3"
-    end
-    return nil
-end
-UserInputService.InputBegan:Connect(function(input,gameProcessed)
-    if gameProcessed then return end
-    local name=inputName(input)
-    if name then heldInputs[name]=true end
-end)
-UserInputService.InputEnded:Connect(function(input)
-    local name=inputName(input)
-    if name then heldInputs[name]=nil end
-end)
-local function snapshotInputs()
-    local copy={}
-    if inputHistoryEnabled then
-        for key,down in pairs(heldInputs) do
-            if down then copy[key]=true end
-        end
-    end
-    return copy
-end
+-- ===== INPUT PLAYBACK DISABLED =====
+-- No keyboard, mouse-button, or mouse-motion events are recorded or replayed.
 
 -- ===== COUNTDOWN =====
 local CountdownFrame=Instance.new("Frame")
@@ -342,7 +311,7 @@ local TitleLabel=Instance.new("TextLabel")
 TitleLabel.Size=UDim2.new(0.6,0,1,0)
 TitleLabel.Position=UDim2.new(0.02,0,0,0)
 TitleLabel.BackgroundTransparency=1
-TitleLabel.Text="TAS Recorder v23 PAUSE FIX"
+TitleLabel.Text="TAS Recorder v23 INPUT/PAUSE/CAMERA 2"
 TitleLabel.TextColor3=C_TEXT
 TitleLabel.Font=Enum.Font.Code
 TitleLabel.TextSize=14
@@ -1629,6 +1598,8 @@ local function setAnimSpeed(speed)
 end
 
 -- ===== PLAYBACK =====
+-- Camera state is stored on the Playback button to avoid adding chunk-level
+-- locals (Luau has a 200-local-register limit).
 local function applyFrame(idx)
     if #frames==0 then return end
     idx=math.clamp(idx,1,#frames)
@@ -1663,21 +1634,6 @@ local function applyFrame(idx)
     end
     updateFrameCounter()
 end
--- Restore the normal Roblox follow camera after playback.
--- applyFrame() switches the camera to Scriptable so recorded camera CFrames
--- can be reproduced; without this reset, the camera stays frozen at the last frame.
-local function restorePlaybackCamera()
-    local camera=workspace.CurrentCamera
-    local ch=LocalPlayer.Character
-    local h=ch and ch:FindFirstChildOfClass("Humanoid")
-    if camera then
-        camera.CameraType=Enum.CameraType.Custom
-        if h then
-            camera.CameraSubject=h
-        end
-    end
-end
-
 local function forceUnpause()
     if isPaused and pauseStartedAt then
         -- Freeze the active part timer for exactly as long as the pause lasted.
@@ -1761,7 +1717,6 @@ local function startRecordingLoop()
                     velocity=hrp.AssemblyLinearVelocity,
                     rotVelocity=hrp.AssemblyAngularVelocity,
                     cameraCFrame=camera and camera.CFrame or nil,
-                    inputs=snapshotInputs(),
                 })
                 currentFrame=#frames
                 updateFrameCounter()
@@ -1862,6 +1817,24 @@ refreshPartStatus()
 local function startPlaybackLoop()
     if recording or #frames==0 then return end
     if loopConnection then loopConnection:Disconnect() end
+    local camera=workspace.CurrentCamera
+    if camera then
+        PlaybackBtn:SetAttribute("SavedCameraType",camera.CameraType.Name)
+        local savedCamera=PlaybackBtn:FindFirstChild("SavedCamera")
+        if not savedCamera then
+            savedCamera=Instance.new("ObjectValue")
+            savedCamera.Name="SavedCamera"
+            savedCamera.Parent=PlaybackBtn
+        end
+        savedCamera.Value=camera
+        local savedSubject=PlaybackBtn:FindFirstChild("SavedCameraSubject")
+        if not savedSubject then
+            savedSubject=Instance.new("ObjectValue")
+            savedSubject.Name="SavedCameraSubject"
+            savedSubject.Parent=PlaybackBtn
+        end
+        savedSubject.Value=camera.CameraSubject
+    end
     playing=true
     currentFrame=1
     PlaybackBtn.Text="STOP PLAY"
@@ -1879,12 +1852,34 @@ local function startPlaybackLoop()
             else
                 playing=false
                 setAnimSpeed(1)
-                restorePlaybackCamera()
                 PlaybackBtn.Text="PLAYBACK"
                 if loopConnection then
                     loopConnection:Disconnect()
                     loopConnection=nil
                 end
+                local camera=workspace.CurrentCamera
+                local savedCamera=PlaybackBtn:FindFirstChild("SavedCamera")
+                local savedSubject=PlaybackBtn:FindFirstChild("SavedCameraSubject")
+                local savedType=PlaybackBtn:GetAttribute("SavedCameraType")
+                if camera then
+                    pcall(function()
+                        if savedType and Enum.CameraType[savedType] then
+                            camera.CameraType=Enum.CameraType[savedType]
+                        else
+                            camera.CameraType=Enum.CameraType.Custom
+                        end
+                        if savedSubject and savedSubject.Value then
+                            camera.CameraSubject=savedSubject.Value
+                        else
+                            local ch=LocalPlayer.Character
+                            local hum=ch and ch:FindFirstChildOfClass("Humanoid")
+                            if hum then camera.CameraSubject=hum end
+                        end
+                    end)
+                end
+                PlaybackBtn:SetAttribute("SavedCameraType",nil)
+                if savedCamera then savedCamera:Destroy() end
+                if savedSubject then savedSubject:Destroy() end
             end
         end
     end)
@@ -1892,15 +1887,14 @@ end
 
 -- ===== BUTTON HANDLERS (один раз каждый) =====
 PauseBtn.MouseButton1Click:Connect(function()
+    if not (recording or playing or isPaused) then return end
     if isPaused then
         forceUnpause()
-        -- Playback keeps its Heartbeat connection and continues from the same frame.
-        -- Recording also keeps its connection and resumes appending frames.
+        -- Keep the current Heartbeat loop: resume from the exact same frame.
         if recording and not loopConnection then
             startRecordingLoop()
         end
     else
-        if not (recording or playing) then return end
         forcePause()
     end
 end)
@@ -1981,12 +1975,34 @@ PlaybackBtn.MouseButton1Click:Connect(function()
     if playing then
         playing=false
         setAnimSpeed(1)
-        restorePlaybackCamera()
         PlaybackBtn.Text="PLAYBACK"
         if loopConnection then
             loopConnection:Disconnect()
             loopConnection=nil
         end
+        local camera=workspace.CurrentCamera
+        local savedCamera=PlaybackBtn:FindFirstChild("SavedCamera")
+        local savedSubject=PlaybackBtn:FindFirstChild("SavedCameraSubject")
+        local savedType=PlaybackBtn:GetAttribute("SavedCameraType")
+        if camera then
+            pcall(function()
+                if savedType and Enum.CameraType[savedType] then
+                    camera.CameraType=Enum.CameraType[savedType]
+                else
+                    camera.CameraType=Enum.CameraType.Custom
+                end
+                if savedSubject and savedSubject.Value then
+                    camera.CameraSubject=savedSubject.Value
+                else
+                    local ch=LocalPlayer.Character
+                    local hum=ch and ch:FindFirstChildOfClass("Humanoid")
+                    if hum then camera.CameraSubject=hum end
+                end
+            end)
+        end
+        PlaybackBtn:SetAttribute("SavedCameraType",nil)
+        if savedCamera then savedCamera:Destroy() end
+        if savedSubject then savedSubject:Destroy() end
     else
         startPlaybackLoop()
     end
@@ -2471,8 +2487,7 @@ end
 local prevVel=Vector3.zero
 local prevPos=nil
 local airStartTime=nil
-local lastCeilingHit,lastWallHit,lastFlingTime,lastWallClipTime=0,0,0,0
-local lastSlopeBoostTime,lastCornerBoostTime,lastTrimpTime,lastOnGroundTime=0,0,0,0
+local lastCeilingHit,lastWallHit,lastFlingTime,lastOnGroundTime=0,0,0,0
 local CEILING_CD,WALL_CD,FLING_CD,WALLCLIP_CD,SLOPE_CD,CORNER_CD,TRIMP_CD=0.4,0.4,0.6,0.8,0.8,0.8,0.8
 local VEL_SPIKE_TH,FLING_TH,WALLCLIP_VEL_TH,SLOPE_ANGLE_TH,TRIMP_VEL_UP_TH,BHOP_WINDOW=80,150,25,30,60,0.15
 local function raycast(origin,dir,ignore)
@@ -2598,4 +2613,4 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 updateFrameCounter()
-print("[TAS Recorder v21-FIX] loaded.")
+print("[TAS Recorder v23 INPUT/PAUSE/CAMERA 2] loaded.")
