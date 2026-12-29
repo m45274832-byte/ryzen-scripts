@@ -190,31 +190,66 @@ local function makeTopOnlyDraggable(targetFrame, dragBar)
 end
 
 -- ===== GUI ROOT =====
-pcall(function()
-    local oldRoot=nil
-    if typeof(gethui)=="function" then oldRoot=gethui() end
-    if not oldRoot then oldRoot=LocalPlayer:FindFirstChildOfClass("PlayerGui") end
-    if oldRoot then
-        local oldGui=oldRoot:FindFirstChild("TAS_Recorder_UI_v24")
-        if oldGui then oldGui:Destroy() end
+local function getGuiRoots()
+    local roots={}
+    local function addRoot(root)
+        if root then
+            for _,existing in ipairs(roots) do
+                if existing==root then return end
+            end
+            table.insert(roots,root)
+        end
     end
-end)
+
+    -- Executor UI root first, then CoreGui, then the player's own GUI.
+    pcall(function()
+        if typeof(gethui)=="function" then addRoot(gethui()) end
+    end)
+    pcall(function()
+        addRoot(game:GetService("CoreGui"))
+    end)
+    pcall(function()
+        addRoot(LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+    end)
+    return roots
+end
+
+local guiRoots=getGuiRoots()
+for _,root in ipairs(guiRoots) do
+    pcall(function()
+        local oldGui=root:FindFirstChild("TAS_Recorder_UI_v24")
+        if oldGui then oldGui:Destroy() end
+    end)
+end
+
 local ScreenGui=Instance.new("ScreenGui")
 ScreenGui.Name="TAS_Recorder_UI_v24"
 ScreenGui.ResetOnSpawn=false
+
 local guiParent=nil
-pcall(function()
-    if typeof(gethui)=="function" then
-        guiParent=gethui()
+for _,root in ipairs(guiRoots) do
+    local ok=pcall(function()
+        ScreenGui.Parent=root
+    end)
+    if ok and ScreenGui.Parent==root then
+        guiParent=root
+        break
     end
-end)
-if not guiParent then
-    pcall(function() guiParent=LocalPlayer:WaitForChild("PlayerGui",10) end)
 end
+
 if not guiParent then
-    error("[TAS Recorder] Could not access gethui() or PlayerGui.")
+    pcall(function()
+        local playerGui=LocalPlayer:WaitForChild("PlayerGui",10)
+        if playerGui then
+            ScreenGui.Parent=playerGui
+            if ScreenGui.Parent==playerGui then guiParent=playerGui end
+        end
+    end)
 end
-ScreenGui.Parent=guiParent
+
+if not guiParent then
+    error("[TAS Recorder] Could not parent the UI to gethui(), CoreGui, or PlayerGui.")
+end
 
 -- ===== HELPERS =====
 local function makeBtn(p,t,h,c)
