@@ -1,4 +1,4 @@
---[[ TAS RECORDER v23 - STABILITY + PRECISION UPGRADE ]]
+--[[ TAS RECORDER v24 - THREE-PART EDITION ]]
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -14,7 +14,7 @@ local SLOW_JUMP_BOOST = 1.10
 local RECORD_FPS = 60
 local MAX_FRAMES = 300000
 local MAX_TAS_BYTES = 64 * 1024 * 1024
-local TAS_FORMAT_VERSION = 2
+local TAS_FORMAT_VERSION = 3
 local PLAYBACK_SPEED = 1.5
 local SLOW_SCALE = 0.3
 local BOOST_WALK_ADD = 30
@@ -105,7 +105,9 @@ local recording=false
 local playing=false
 local isPaused=false
 local collapsed=false
-local frames={}
+local tasParts={{},{},{}}
+local activePart=1
+local frames=tasParts[activePart]
 local currentFrame=1
 local loopConnection=nil
 local steppingBack=false
@@ -144,13 +146,13 @@ LocalPlayer.CharacterAdded:Connect(function(char)
 end)
 
 -- ===== ЦВЕТА =====
-local C_BG=Color3.fromRGB(0,0,0)
-local C_PANEL=Color3.fromRGB(10,10,10)
-local C_ELEM=Color3.fromRGB(18,18,18)
-local C_ELEM_H=Color3.fromRGB(28,28,28)
+local C_BG=Color3.fromRGB(8,28,52)
+local C_PANEL=Color3.fromRGB(10,45,75)
+local C_ELEM=Color3.fromRGB(15,57,88)
+local C_ELEM_H=Color3.fromRGB(22,91,135)
 local C_TEXT=Color3.fromRGB(240,240,240)
 local C_TEXT_D=Color3.fromRGB(150,150,150)
-local C_BORDER=Color3.fromRGB(60,60,60)
+local C_BORDER=Color3.fromRGB(48,126,180)
 local C_ON=Color3.fromRGB(50,200,100)
 local C_OFF=Color3.fromRGB(50,50,60)
 
@@ -188,7 +190,7 @@ end
 
 -- ===== GUI ROOT =====
 local ScreenGui=Instance.new("ScreenGui")
-ScreenGui.Name="TAS_Recorder_UI_v23"
+ScreenGui.Name="TAS_Recorder_UI_v24"
 ScreenGui.ResetOnSpawn=false
 pcall(function()
     if typeof(gethui)=="function" then ScreenGui.Parent=gethui()
@@ -371,7 +373,7 @@ local TitleLabel=Instance.new("TextLabel")
 TitleLabel.Size=UDim2.new(0.6,0,1,0)
 TitleLabel.Position=UDim2.new(0.02,0,0,0)
 TitleLabel.BackgroundTransparency=1
-TitleLabel.Text="TAS Recorder v23"
+TitleLabel.Text="TAS Recorder v24"
 TitleLabel.TextColor3=C_TEXT
 TitleLabel.Font=Enum.Font.Code
 TitleLabel.TextSize=14
@@ -514,6 +516,38 @@ end)
 local recRow=makeRow(LeftScroll,28)
 local RecBtn=makeRowBtn(recRow,"RECORD",0.5,C_ELEM)
 local PlaybackBtn=makeRowBtn(recRow,"PLAYBACK",0.5,C_ELEM)
+-- ===== THREE-PART TAS RECORDER =====
+local PartStatus=makeLabel(LeftScroll,"ACTIVE PART: 1  |  0 FRAMES",C_TEXT_D,16,10)
+local partRow=makeRow(LeftScroll,27)
+local partButtons={}
+local function refreshPartButtons()
+    for i,button in ipairs(partButtons) do
+        button.BackgroundColor3=(i==activePart) and C_ELEM_H or C_ELEM
+        button.Text=string.format("%d  (%d)",i,#tasParts[i])
+    end
+    PartStatus.Text=string.format("ACTIVE PART: %d  |  %d FRAMES",activePart,#frames)
+end
+local function selectPart(index)
+    if recording or playing then
+        PartStatus.Text="STOP RECORDING/PLAYBACK TO SWITCH PARTS"
+        return
+    end
+    activePart=math.clamp(index,1,3)
+    frames=tasParts[activePart]
+    currentFrame=math.clamp(currentFrame,1,math.max(1,#frames))
+    table.clear(tickUndoStack)
+    table.clear(tickRedoStack)
+    playbackAccumulator=0
+    updateFrameCounter()
+    refreshPartButtons()
+    if refreshTickEditor then refreshTickEditor(currentFrame) end
+end
+for i=1,3 do
+    local button=makeRowBtn(partRow,""..i,1/3,C_ELEM)
+    partButtons[i]=button
+    button.MouseButton1Click:Connect(function() selectPart(i) end)
+end
+refreshPartButtons()
 local pauseRow=makeRow(LeftScroll,26)
 local PauseBtn=makeRowBtn(pauseRow,"PAUSE",0.5,C_ELEM)
 local ResumeBtn=makeRowBtn(pauseRow,"RESUME",0.5,C_ELEM)
@@ -680,29 +714,53 @@ local function refreshFileList()
                     TickEditorStatus.Text="Could not decode TAS file."
                     return
                 end
-                local list=data.framesData or data
-                if type(list)~="table" or #list==0 or #list>MAX_FRAMES then
-                    TickEditorStatus.Text="Invalid/oversized TAS file."
-                    return
+                local function decodeFrames(list)
+                    if type(list)~="table" or #list>MAX_FRAMES then return nil end
+                    local loaded={}
+                    for i,item in ipairs(list) do
+                        if type(item)~="table" then return nil end
+                        local cf=readCFrame(item.cf)
+                        local velocity=readVector3(item.v)
+                        local angular=readVector3(item.rv)
+                        local frameDt=item.dt
+                        if not isFiniteNumber(frameDt) or frameDt<=0 or frameDt>1 then frameDt=1/RECORD_FPS end
+                        if not (cf and velocity and angular) then return nil end
+                        loaded[i]={cframe=cf,velocity=velocity,rotVelocity=angular,dt=frameDt}
+                    end
+                    return loaded
                 end
-                local loaded={}
-                for i,item in ipairs(list) do
-                    if type(item)~="table" then
-                        TickEditorStatus.Text="Corrupt frame at tick "..i
+                local loadedParts={{},{},{}}
+                if type(data.partsData)=="table" then
+                    for partIndex=1,3 do
+                        local decoded=decodeFrames(data.partsData[partIndex] or {})
+                        if not decoded then
+                            TickEditorStatus.Text="Corrupt data in part "..partIndex
+                            return
+                        end
+                        loadedParts[partIndex]=decoded
+                    end
+                else
+                    local legacy=decodeFrames(data.framesData or data)
+                    if not legacy or #legacy==0 then
+                        TickEditorStatus.Text="Invalid/oversized TAS file."
                         return
                     end
-                    local cf=readCFrame(item.cf)
-                    local velocity=readVector3(item.v)
-                    local angular=readVector3(item.rv)
-                    local frameDt=item.dt
-                    if not isFiniteNumber(frameDt) or frameDt<=0 or frameDt>1 then frameDt=1/RECORD_FPS end
-                    if not (cf and velocity and angular) then
-                        TickEditorStatus.Text="Corrupt frame at tick "..i
-                        return
-                    end
-                    loaded[i]={cframe=cf,velocity=velocity,rotVelocity=angular,dt=frameDt}
+                    loadedParts[1]=legacy
                 end
-                frames=loaded
+                tasParts=loadedParts
+                if isFiniteNumber(data.activePart) then
+                    activePart=math.clamp(math.floor(data.activePart),1,3)
+                end
+                frames=tasParts[activePart]
+                if #frames==0 then
+                    for partIndex=1,3 do
+                        if #tasParts[partIndex]>0 then
+                            activePart=partIndex
+                            frames=tasParts[activePart]
+                            break
+                        end
+                    end
+                end
                 table.clear(tickUndoStack)
                 table.clear(tickRedoStack)
                 sessionWasSlowRecorded=(data.wasSlow==nil or data.wasSlow==true)
@@ -710,6 +768,7 @@ local function refreshFileList()
                     SLOW_SCALE=data.slowScale
                 end
                 currentFrame=1
+                refreshPartButtons()
                 updateFrameCounter()
                 if refreshTickEditor then refreshTickEditor(1) end
                 SaveNameBox.Text=display
@@ -725,7 +784,9 @@ local function refreshFileList()
 end
 
 SaveBtn.MouseButton1Click:Connect(function()
-    if recording or #frames==0 then return end
+    local hasAnyPart=false
+    for partIndex=1,3 do if #tasParts[partIndex]>0 then hasAnyPart=true break end end
+    if recording or not hasAnyPart then return end
     if not hasFileAPI then
         SaveBtn.Text="NO API"
         task.delay(1.2,function() SaveBtn.Text="SAVE" end)
@@ -735,15 +796,21 @@ SaveBtn.MouseButton1Click:Connect(function()
     if name=="" then name="run_"..os.time() end
     name=name:gsub("[^%w_%-]","_")
     local path=FOLDER.."/"..name..".tas"
-    local export={format="TAS_RECORDER",version=TAS_FORMAT_VERSION,createdAt=os.time(),wasSlow=sessionWasSlowRecorded,slowScale=SLOW_SCALE,recordFps=RECORD_FPS,framesData={}}
-    for _,f in ipairs(frames) do
-        table.insert(export.framesData,{
-            cf={f.cframe:GetComponents()},
-            v={f.velocity.X,f.velocity.Y,f.velocity.Z},
-            rv={f.rotVelocity.X,f.rotVelocity.Y,f.rotVelocity.Z},
-            dt=f.dt or (1/RECORD_FPS),
-        })
+    local export={format="TAS_RECORDER",version=TAS_FORMAT_VERSION,createdAt=os.time(),wasSlow=sessionWasSlowRecorded,slowScale=SLOW_SCALE,recordFps=RECORD_FPS,activePart=activePart,framesData={},partsData={{},{},{}}}
+    local function encodePart(source,target)
+        for _,f in ipairs(source) do
+            table.insert(target,{
+                cf={f.cframe:GetComponents()},
+                v={f.velocity.X,f.velocity.Y,f.velocity.Z},
+                rv={f.rotVelocity.X,f.rotVelocity.Y,f.rotVelocity.Z},
+                dt=f.dt or (1/RECORD_FPS),
+            })
+        end
     end
+    for partIndex=1,3 do
+        encodePart(tasParts[partIndex],export.partsData[partIndex])
+    end
+    encodePart(frames,export.framesData)
     local encodeOk,encoded=pcall(HttpService.JSONEncode,HttpService,export)
     if not encodeOk or type(encoded)~="string" or #encoded>MAX_TAS_BYTES then
         SaveBtn.Text="TOO LARGE"
@@ -2041,8 +2108,9 @@ RecBtn.MouseButton1Click:Connect(function()
             sessionWasSlowRecorded=true
             table.clear(tickUndoStack)
             table.clear(tickRedoStack)
-            frames={}
+            table.clear(frames)
             currentFrame=1
+            refreshPartButtons()
             updateFrameCounter()
             RecBtn.Text="STOP REC"
             forceUnpause()
@@ -2086,7 +2154,8 @@ end)
 
 ClearBtn.MouseButton1Click:Connect(function()
     if recording or playing then return end
-    frames={}
+    table.clear(frames)
+    refreshPartButtons()
     table.clear(tickUndoStack)
     table.clear(tickRedoStack)
     currentFrame=1
@@ -2548,4 +2617,4 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 updateFrameCounter()
-print("[TAS Recorder v23] loaded.")
+print("[TAS Recorder v24] loaded.")
