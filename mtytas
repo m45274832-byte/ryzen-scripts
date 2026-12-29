@@ -1,4 +1,4 @@
---[[ TAS RECORDER v21-FIX ]]
+--[[ TAS RECORDER v24 - THREE-PART EDITION ]]
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -12,6 +12,9 @@ local DEFAULT_WALKSPEED = 16
 local DEFAULT_JUMPPOWER = 50
 local SLOW_JUMP_BOOST = 1.10
 local RECORD_FPS = 60
+local MAX_FRAMES = 300000
+local MAX_TAS_BYTES = 64 * 1024 * 1024
+local TAS_FORMAT_VERSION = 3
 local PLAYBACK_SPEED = 1.5
 local SLOW_SCALE = 0.3
 local BOOST_WALK_ADD = 30
@@ -56,40 +59,100 @@ pcall(function()
         if not isfolder(FOLDER) then makefolder(FOLDER) end
     end
 end)
-local function safeWrite(p,d) if not hasFileAPI then return false end return (pcall(writefile,p,d)) end
-local function safeRead(p) if not hasFileAPI then return nil end local o,r=pcall(readfile,p) if o then return r end return nil end
-local function safeList() if not hasFileAPI or typeof(listfiles)~="function" then return {} end local o,f=pcall(listfiles,FOLDER) if o and type(f)=="table" then return f end return {} end
-local function safeDelete(p) if not hasFileAPI or typeof(delfile)~="function" then return false end return (pcall(delfile,p)) end
+local function safeWrite(path,data)
+    if not hasFileAPI or type(data)~="string" then return false end
+    local ok=pcall(writefile,path,data)
+    return ok
+end
+local function safeRead(path)
+    if not hasFileAPI then return nil end
+    local ok,result=pcall(readfile,path)
+    if ok and type(result)=="string" and #result<=MAX_TAS_BYTES then return result end
+    return nil
+end
+local function safeList()
+    if not hasFileAPI or typeof(listfiles)~="function" then return {} end
+    local ok,result=pcall(listfiles,FOLDER)
+    if ok and type(result)=="table" then return result end
+    return {}
+end
+local function safeDelete(path)
+    if not hasFileAPI or typeof(delfile)~="function" then return false end
+    local ok=pcall(delfile,path)
+    return ok
+end
+local function isFiniteNumber(value)
+    return type(value)=="number" and value==value and value~=math.huge and value~=-math.huge
+end
+local function readVector3(values)
+    if type(values)~="table" or #values~=3 then return nil end
+    for i=1,3 do
+        if not isFiniteNumber(values[i]) or math.abs(values[i])>1000000 then return nil end
+    end
+    return Vector3.new(values[1],values[2],values[3])
+end
+local function readCFrame(values)
+    if type(values)~="table" or #values~=12 then return nil end
+    for i=1,12 do
+        if not isFiniteNumber(values[i]) or math.abs(values[i])>1000000 then return nil end
+    end
+    local ok,result=pcall(CFrame.new,unpack(values))
+    return ok and result or nil
+end
 
 -- ===== STATE =====
 local recording=false
 local playing=false
 local isPaused=false
 local collapsed=false
-local frames={}
+local tasParts={{},{},{}}
+local activePart=1
+local frames=tasParts[activePart]
 local currentFrame=1
 local loopConnection=nil
 local steppingBack=false
 local steppingForward=false
 local sessionWasSlowRecorded=true
 local lastTrajUpdate=0
+local lastDebugUpdate=0
+local lastVelSpikeTime=0
 local refreshTickEditor=nil
+local tickUndoStack={}
+local tickRedoStack={}
+local TICK_HISTORY_LIMIT=50
+local playbackAccumulator=0
+local originalPhysics=nil
 
 local function disableAutoJump(char)
     local h=char:WaitForChild("Humanoid",5)
     if h then h.AutoJumpEnabled=false end
 end
 if LocalPlayer.Character then disableAutoJump(LocalPlayer.Character) end
-LocalPlayer.CharacterAdded:Connect(disableAutoJump)
+LocalPlayer.CharacterAdded:Connect(function(char)
+    if originalPhysics then
+        workspace.Gravity=originalPhysics.gravity
+        originalPhysics=nil
+    end
+    isPaused=false
+    if playing then
+        playing=false
+        if loopConnection then loopConnection:Disconnect() loopConnection=nil end
+    end
+    if recording then
+        recording=false
+        if loopConnection then loopConnection:Disconnect() loopConnection=nil end
+    end
+    disableAutoJump(char)
+end)
 
 -- ===== ЦВЕТА =====
-local C_BG=Color3.fromRGB(0,0,0)
-local C_PANEL=Color3.fromRGB(10,10,10)
-local C_ELEM=Color3.fromRGB(18,18,18)
-local C_ELEM_H=Color3.fromRGB(28,28,28)
+local C_BG=Color3.fromRGB(8,28,52)
+local C_PANEL=Color3.fromRGB(10,45,75)
+local C_ELEM=Color3.fromRGB(15,57,88)
+local C_ELEM_H=Color3.fromRGB(22,91,135)
 local C_TEXT=Color3.fromRGB(240,240,240)
 local C_TEXT_D=Color3.fromRGB(150,150,150)
-local C_BORDER=Color3.fromRGB(60,60,60)
+local C_BORDER=Color3.fromRGB(48,126,180)
 local C_ON=Color3.fromRGB(50,200,100)
 local C_OFF=Color3.fromRGB(50,50,60)
 
@@ -112,17 +175,22 @@ local function makeTopOnlyDraggable(targetFrame, dragBar)
             dragInput=input
         end
     end)
-    UserInputService.InputChanged:Connect(function(input)
+    local moveConnection
+    moveConnection=UserInputService.InputChanged:Connect(function(input)
         if input==dragInput and dragging then
             local delta=input.Position-dragStart
             targetFrame.Position=UDim2.new(startPos.X.Scale,startPos.X.Offset+delta.X,startPos.Y.Scale,startPos.Y.Offset+delta.Y)
         end
     end)
+    targetFrame.Destroying:Connect(function()
+        dragging=false
+        if moveConnection then moveConnection:Disconnect() end
+    end)
 end
 
 -- ===== GUI ROOT =====
 local ScreenGui=Instance.new("ScreenGui")
-ScreenGui.Name="TAS_Recorder_UI_v21"
+ScreenGui.Name="TAS_Recorder_UI_v24"
 ScreenGui.ResetOnSpawn=false
 pcall(function()
     if typeof(gethui)=="function" then ScreenGui.Parent=gethui()
@@ -305,7 +373,7 @@ local TitleLabel=Instance.new("TextLabel")
 TitleLabel.Size=UDim2.new(0.6,0,1,0)
 TitleLabel.Position=UDim2.new(0.02,0,0,0)
 TitleLabel.BackgroundTransparency=1
-TitleLabel.Text="TAS Recorder v21"
+TitleLabel.Text="TAS Recorder v24"
 TitleLabel.TextColor3=C_TEXT
 TitleLabel.Font=Enum.Font.Code
 TitleLabel.TextSize=14
@@ -428,7 +496,7 @@ ToggleGuiBtn.MouseButton1Click:Connect(function() setCollapsed(true) end)
 makeLabel(LeftScroll,"RECORDER",C_TEXT,16,12)
 local FrameCounter=makeLabel(LeftScroll,"FRAME: 0/0",C_TEXT,18,12)
 local function updateFrameCounter()
-    FrameCounter.Text=string.format("FRAME: %d / %d",math.floor(currentFrame),#frames)
+    FrameCounter.Text=string.format("FRAME: %d / %d%s",math.floor(currentFrame),#frames,recording and (#frames>=MAX_FRAMES-100 and "  LIMIT NEAR" or "") or "")
 end
 
 makeLabel(LeftScroll,"RECORD SPEED (0.1-1)",C_TEXT,14,10)
@@ -448,9 +516,49 @@ end)
 local recRow=makeRow(LeftScroll,28)
 local RecBtn=makeRowBtn(recRow,"RECORD",0.5,C_ELEM)
 local PlaybackBtn=makeRowBtn(recRow,"PLAYBACK",0.5,C_ELEM)
+-- ===== THREE-PART TAS RECORDER =====
+local PartStatus=makeLabel(LeftScroll,"ACTIVE PART: 1  |  0 FRAMES",C_TEXT_D,16,10)
+local partRow=makeRow(LeftScroll,27)
+local partButtons={}
+local function refreshPartButtons()
+    for i,button in ipairs(partButtons) do
+        button.BackgroundColor3=(i==activePart) and C_ELEM_H or C_ELEM
+        button.Text=string.format("%d  (%d)",i,#tasParts[i])
+    end
+    PartStatus.Text=string.format("ACTIVE PART: %d  |  %d FRAMES",activePart,#frames)
+end
+local function selectPart(index)
+    if recording or playing then
+        PartStatus.Text="STOP RECORDING/PLAYBACK TO SWITCH PARTS"
+        return
+    end
+    activePart=math.clamp(index,1,3)
+    frames=tasParts[activePart]
+    currentFrame=math.clamp(currentFrame,1,math.max(1,#frames))
+    table.clear(tickUndoStack)
+    table.clear(tickRedoStack)
+    playbackAccumulator=0
+    updateFrameCounter()
+    refreshPartButtons()
+    if refreshTickEditor then refreshTickEditor(currentFrame) end
+end
+for i=1,3 do
+    local button=makeRowBtn(partRow,""..i,1/3,C_ELEM)
+    partButtons[i]=button
+    button.MouseButton1Click:Connect(function() selectPart(i) end)
+end
+refreshPartButtons()
 local pauseRow=makeRow(LeftScroll,26)
 local PauseBtn=makeRowBtn(pauseRow,"PAUSE",0.5,C_ELEM)
 local ResumeBtn=makeRowBtn(pauseRow,"RESUME",0.5,C_ELEM)
+LocalPlayer.CharacterAdded:Connect(function()
+    task.defer(function()
+        RecBtn.Text="RECORD"
+        ResumeBtn.Text="RESUME"
+        PlaybackBtn.Text="PLAYBACK"
+        PauseBtn.Text="PAUSE"
+    end)
+end)
 local stepRow=makeRow(LeftScroll,24)
 local StepBackBtn=makeRowBtn(stepRow,"<< STEP",0.5,C_ELEM)
 local StepForwardBtn=makeRowBtn(stepRow,"STEP >>",0.5,C_ELEM)
@@ -501,6 +609,9 @@ TickVelocityBox=makeTickField(TickEditorBox,"VELOCITY  X,Y,Z","0, 0, 0")
 TickAngularBox=makeTickField(TickEditorBox,"ANGULAR VELOCITY  X,Y,Z","0, 0, 0")
 
 local TickApplyBtn=makeBtn(TickEditorBox,"APPLY CHANGES TO THIS TICK",25,C_ELEM_H)
+local TickHistoryRow=makeRow(TickEditorBox,23)
+local TickUndoBtn=makeRowBtn(TickHistoryRow,"UNDO EDIT",0.5,C_ELEM)
+local TickRedoBtn=makeRowBtn(TickHistoryRow,"REDO EDIT",0.5,C_ELEM)
 local TickPreviewBtn=makeBtn(TickEditorBox,"PREVIEW THIS TICK IN GAME",24,C_ELEM)
 local TickSaveHint=makeLabel(TickEditorBox,"After editing, press the main SAVE button to overwrite/export the TAS.",C_TEXT_D,28,9)
 TickSaveHint.TextWrapped=true
@@ -595,32 +706,76 @@ local function refreshFileList()
             db.Parent=entry
             pcall(function() Instance.new("UICorner",db).CornerRadius=UDim.new(0,4) end)
             lb.MouseButton1Click:Connect(function()
-                if recording then return end
+                if recording or playing then return end
                 local raw=safeRead(path)
                 if not raw then return end
                 local ok,data=pcall(HttpService.JSONDecode,HttpService,raw)
-                if not ok or not data then return end
-                frames={}
-                sessionWasSlowRecorded=data.wasSlow~=nil and data.wasSlow or true
-                if data.slowScale then SLOW_SCALE=data.slowScale end
-                local list=data.framesData or data
-                for _,item in ipairs(list) do
-                    pcall(function()
-                        table.insert(frames,{
-                            cframe=CFrame.new(unpack(item.cf)),
-                            velocity=Vector3.new(unpack(item.v)),
-                            rotVelocity=Vector3.new(unpack(item.rv)),
-                        })
-                    end)
+                if not ok or type(data)~="table" then
+                    TickEditorStatus.Text="Could not decode TAS file."
+                    return
+                end
+                local function decodeFrames(list)
+                    if type(list)~="table" or #list>MAX_FRAMES then return nil end
+                    local loaded={}
+                    for i,item in ipairs(list) do
+                        if type(item)~="table" then return nil end
+                        local cf=readCFrame(item.cf)
+                        local velocity=readVector3(item.v)
+                        local angular=readVector3(item.rv)
+                        local frameDt=item.dt
+                        if not isFiniteNumber(frameDt) or frameDt<=0 or frameDt>1 then frameDt=1/RECORD_FPS end
+                        if not (cf and velocity and angular) then return nil end
+                        loaded[i]={cframe=cf,velocity=velocity,rotVelocity=angular,dt=frameDt}
+                    end
+                    return loaded
+                end
+                local loadedParts={{},{},{}}
+                if type(data.partsData)=="table" then
+                    for partIndex=1,3 do
+                        local decoded=decodeFrames(data.partsData[partIndex] or {})
+                        if not decoded then
+                            TickEditorStatus.Text="Corrupt data in part "..partIndex
+                            return
+                        end
+                        loadedParts[partIndex]=decoded
+                    end
+                else
+                    local legacy=decodeFrames(data.framesData or data)
+                    if not legacy or #legacy==0 then
+                        TickEditorStatus.Text="Invalid/oversized TAS file."
+                        return
+                    end
+                    loadedParts[1]=legacy
+                end
+                tasParts=loadedParts
+                if isFiniteNumber(data.activePart) then
+                    activePart=math.clamp(math.floor(data.activePart),1,3)
+                end
+                frames=tasParts[activePart]
+                if #frames==0 then
+                    for partIndex=1,3 do
+                        if #tasParts[partIndex]>0 then
+                            activePart=partIndex
+                            frames=tasParts[activePart]
+                            break
+                        end
+                    end
+                end
+                table.clear(tickUndoStack)
+                table.clear(tickRedoStack)
+                sessionWasSlowRecorded=(data.wasSlow==nil or data.wasSlow==true)
+                if isFiniteNumber(data.slowScale) and data.slowScale>0 and data.slowScale<=1 then
+                    SLOW_SCALE=data.slowScale
                 end
                 currentFrame=1
+                refreshPartButtons()
                 updateFrameCounter()
                 if refreshTickEditor then refreshTickEditor(1) end
                 SaveNameBox.Text=display
                 RecordSpeedBox.Text=tostring(SLOW_SCALE)
             end)
             db.MouseButton1Click:Connect(function()
-                if recording then return end
+                if recording or playing then return end
                 safeDelete(path)
                 refreshFileList()
             end)
@@ -629,7 +784,9 @@ local function refreshFileList()
 end
 
 SaveBtn.MouseButton1Click:Connect(function()
-    if recording or #frames==0 then return end
+    local hasAnyPart=false
+    for partIndex=1,3 do if #tasParts[partIndex]>0 then hasAnyPart=true break end end
+    if recording or not hasAnyPart then return end
     if not hasFileAPI then
         SaveBtn.Text="NO API"
         task.delay(1.2,function() SaveBtn.Text="SAVE" end)
@@ -639,15 +796,28 @@ SaveBtn.MouseButton1Click:Connect(function()
     if name=="" then name="run_"..os.time() end
     name=name:gsub("[^%w_%-]","_")
     local path=FOLDER.."/"..name..".tas"
-    local export={wasSlow=sessionWasSlowRecorded,slowScale=SLOW_SCALE,framesData={}}
-    for _,f in ipairs(frames) do
-        table.insert(export.framesData,{
-            cf={f.cframe:GetComponents()},
-            v={f.velocity.X,f.velocity.Y,f.velocity.Z},
-            rv={f.rotVelocity.X,f.rotVelocity.Y,f.rotVelocity.Z},
-        })
+    local export={format="TAS_RECORDER",version=TAS_FORMAT_VERSION,createdAt=os.time(),wasSlow=sessionWasSlowRecorded,slowScale=SLOW_SCALE,recordFps=RECORD_FPS,activePart=activePart,framesData={},partsData={{},{},{}}}
+    local function encodePart(source,target)
+        for _,f in ipairs(source) do
+            table.insert(target,{
+                cf={f.cframe:GetComponents()},
+                v={f.velocity.X,f.velocity.Y,f.velocity.Z},
+                rv={f.rotVelocity.X,f.rotVelocity.Y,f.rotVelocity.Z},
+                dt=f.dt or (1/RECORD_FPS),
+            })
+        end
     end
-    local ok=safeWrite(path,HttpService:JSONEncode(export))
+    for partIndex=1,3 do
+        encodePart(tasParts[partIndex],export.partsData[partIndex])
+    end
+    encodePart(frames,export.framesData)
+    local encodeOk,encoded=pcall(HttpService.JSONEncode,HttpService,export)
+    if not encodeOk or type(encoded)~="string" or #encoded>MAX_TAS_BYTES then
+        SaveBtn.Text="TOO LARGE"
+        task.delay(1.2,function() SaveBtn.Text="SAVE" end)
+        return
+    end
+    local ok=safeWrite(path,encoded)
     if ok then
         SaveBtn.Text="SAVED"
         refreshFileList()
@@ -1448,12 +1618,12 @@ ProfileLoadBtn.MouseButton1Click:Connect(function()
     local raw=safeRead(PROFILE_FILE)
     if not raw then ProfileInfo.Text="Нет профиля" return end
     local ok,data=pcall(HttpService.JSONDecode,HttpService,raw)
-    if not ok or not data then ProfileInfo.Text="Ошибка" return end
-    if data.jumpPower then JUMP_POWER=data.jumpPower JumpPowerBox.Text=tostring(JUMP_POWER) end
-    if data.flingSpeed then FLING_SPEED=data.flingSpeed FlingSpeedBox.Text=tostring(FLING_SPEED) end
-    if data.flingAngle then FLING_ANGLE=data.flingAngle FlingAngleBox.Text=tostring(FLING_ANGLE) end
-    if data.slowScale then SLOW_SCALE=data.slowScale RecordSpeedBox.Text=tostring(SLOW_SCALE) end
-    if data.playbackSpeed then PLAYBACK_SPEED=data.playbackSpeed PlaybackSpeedBox.Text=tostring(PLAYBACK_SPEED) end
+    if not ok or type(data)~="table" then ProfileInfo.Text="Ошибка" return end
+    if isFiniteNumber(data.jumpPower) and data.jumpPower>=30 and data.jumpPower<=100 then JUMP_POWER=data.jumpPower JumpPowerBox.Text=tostring(JUMP_POWER) end
+    if isFiniteNumber(data.flingSpeed) and data.flingSpeed>=5 and data.flingSpeed<=60 then FLING_SPEED=data.flingSpeed FlingSpeedBox.Text=tostring(FLING_SPEED) end
+    if isFiniteNumber(data.flingAngle) and data.flingAngle>=30 and data.flingAngle<=120 then FLING_ANGLE=data.flingAngle FlingAngleBox.Text=tostring(FLING_ANGLE) end
+    if isFiniteNumber(data.slowScale) and data.slowScale>0 and data.slowScale<=1 then SLOW_SCALE=data.slowScale RecordSpeedBox.Text=tostring(SLOW_SCALE) end
+    if isFiniteNumber(data.playbackSpeed) and data.playbackSpeed>=0.05 and data.playbackSpeed<=10 then PLAYBACK_SPEED=data.playbackSpeed PlaybackSpeedBox.Text=tostring(PLAYBACK_SPEED) end
     ProfileInfo.Text="Загружено!"
     task.delay(2,function() ProfileInfo.Text="" end)
 end)
@@ -1553,17 +1723,28 @@ local function applySlowmoPhysics(enable)
     local ch=LocalPlayer.Character
     local h=ch and ch:FindFirstChildOfClass("Humanoid")
     if enable then
-        workspace.Gravity=DEFAULT_GRAVITY*(SLOW_SCALE*SLOW_SCALE)/SLOW_JUMP_BOOST
-        if h then
-            h.WalkSpeed=DEFAULT_WALKSPEED*SLOW_SCALE
-            h.JumpPower=DEFAULT_JUMPPOWER*SLOW_SCALE*SLOW_JUMP_BOOST
+        if not originalPhysics then
+            originalPhysics={gravity=workspace.Gravity,walkSpeed=h and h.WalkSpeed or DEFAULT_WALKSPEED,
+                useJumpPower=h and h.UseJumpPower,jumpPower=h and h.JumpPower,jumpHeight=h and h.JumpHeight}
         end
-    else
-        workspace.Gravity=DEFAULT_GRAVITY
+        workspace.Gravity=originalPhysics.gravity*(SLOW_SCALE*SLOW_SCALE)/SLOW_JUMP_BOOST
         if h then
-            h.WalkSpeed=DEFAULT_WALKSPEED
-            h.JumpPower=DEFAULT_JUMPPOWER
+            h.WalkSpeed=originalPhysics.walkSpeed*SLOW_SCALE
+            if h.UseJumpPower then
+                h.JumpPower=(originalPhysics.jumpPower or DEFAULT_JUMPPOWER)*SLOW_SCALE*SLOW_JUMP_BOOST
+            else
+                h.JumpHeight=(originalPhysics.jumpHeight or 7.2)*SLOW_SCALE*SLOW_SCALE*SLOW_JUMP_BOOST
+            end
         end
+    elseif originalPhysics then
+        workspace.Gravity=originalPhysics.gravity
+        if h then
+            h.WalkSpeed=originalPhysics.walkSpeed
+            if originalPhysics.useJumpPower~=nil then h.UseJumpPower=originalPhysics.useJumpPower end
+            if originalPhysics.jumpPower then h.JumpPower=originalPhysics.jumpPower end
+            if originalPhysics.jumpHeight then h.JumpHeight=originalPhysics.jumpHeight end
+        end
+        originalPhysics=nil
     end
 end
 local function setAnimSpeed(speed)
@@ -1593,7 +1774,6 @@ local function applyFrame(idx)
         hrp.AssemblyLinearVelocity=d.velocity
         hrp.AssemblyAngularVelocity=d.rotVelocity
         if h then
-            h.WalkSpeed=DEFAULT_WALKSPEED
             if math.abs(d.velocity.Y)>2 then
                 h:ChangeState(Enum.HumanoidStateType.Freefall)
             elseif Vector3.new(d.velocity.X,0,d.velocity.Z).Magnitude>0.5 then
@@ -1707,16 +1887,48 @@ TickApplyBtn.MouseButton1Click:Connect(function()
     local newCFrame=CFrame.new(pos)*CFrame.fromOrientation(
         math.rad(rot.X),math.rad(rot.Y),math.rad(rot.Z)
     )
-    frames[index]={
+    local updated={
         cframe=newCFrame,
         velocity=vel,
-        rotVelocity=ang
+        rotVelocity=ang,
+        dt=old.dt or (1/RECORD_FPS)
     }
+    table.insert(tickUndoStack,{index=index,before=old,after=updated})
+    if #tickUndoStack>TICK_HISTORY_LIMIT then table.remove(tickUndoStack,1) end
+    table.clear(tickRedoStack)
+    frames[index]=updated
 
     currentFrame=index
     refreshTickEditor(index)
     updateFrameCounter()
     TickEditorStatus.Text=string.format("Tick %d modified. Press SAVE to keep it.",index)
+end)
+
+local function applyHistoryFrame(entry,frame)
+    if not entry or not frame or not frames[entry.index] then return false end
+    frames[entry.index]=frame
+    currentFrame=entry.index
+    refreshTickEditor(entry.index)
+    updateFrameCounter()
+    return true
+end
+TickUndoBtn.MouseButton1Click:Connect(function()
+    if recording or playing then TickEditorStatus.Text="Stop recording/playback before undo." return end
+    local entry=table.remove(tickUndoStack)
+    if not entry then TickEditorStatus.Text="Nothing to undo." return end
+    if applyHistoryFrame(entry,entry.before) then
+        table.insert(tickRedoStack,entry)
+        TickEditorStatus.Text="Edit undone."
+    end
+end)
+TickRedoBtn.MouseButton1Click:Connect(function()
+    if recording or playing then TickEditorStatus.Text="Stop recording/playback before redo." return end
+    local entry=table.remove(tickRedoStack)
+    if not entry then TickEditorStatus.Text="Nothing to redo." return end
+    if applyHistoryFrame(entry,entry.after) then
+        table.insert(tickUndoStack,entry)
+        TickEditorStatus.Text="Edit restored."
+    end
 end)
 
 TickPreviewBtn.MouseButton1Click:Connect(function()
@@ -1760,15 +1972,26 @@ local function truncateFutureFrames()
 end
 local function startRecordingLoop()
     if loopConnection then loopConnection:Disconnect() end
-    loopConnection=RunService.Heartbeat:Connect(function()
+    loopConnection=RunService.Heartbeat:Connect(function(dt)
         if not isPaused and recording then
             local ch=LocalPlayer.Character
-            if ch and ch:FindFirstChild("HumanoidRootPart") then
-                local hrp=ch.HumanoidRootPart
+            local hrp=ch and ch:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                if #frames>=MAX_FRAMES then
+                    recording=false
+                    RecBtn.Text="RECORD"
+                    ResumeBtn.Text="RESUME"
+                    applySlowmoPhysics(false)
+                    if loopConnection then loopConnection:Disconnect() loopConnection=nil end
+                    pushEvent("RECORD LIMIT REACHED",Color3.fromRGB(255,180,80))
+                    return
+                end
+                local safeDt=(isFiniteNumber(dt) and dt>0 and dt<=1) and dt or (1/RECORD_FPS)
                 table.insert(frames,{
                     cframe=hrp.CFrame,
                     velocity=hrp.AssemblyLinearVelocity,
                     rotVelocity=hrp.AssemblyAngularVelocity,
+                    dt=safeDt
                 })
                 currentFrame=#frames
                 updateFrameCounter()
@@ -1776,29 +1999,42 @@ local function startRecordingLoop()
         end
     end)
 end
+local function stopPlayback()
+    playing=false
+    playbackAccumulator=0
+    setAnimSpeed(1)
+    PlaybackBtn.Text="PLAYBACK"
+    if loopConnection then loopConnection:Disconnect() loopConnection=nil end
+end
 local function startPlaybackLoop()
     if recording or #frames==0 then return end
-    if loopConnection then loopConnection:Disconnect() end
+    if loopConnection then loopConnection:Disconnect() loopConnection=nil end
     playing=true
+    isPaused=false
     currentFrame=1
+    playbackAccumulator=0
     PlaybackBtn.Text="STOP PLAY"
     applySlowmoPhysics(false)
     forceUnpause()
-    local sc=sessionWasSlowRecorded and (1/SLOW_SCALE) or 1
+    applyFrame(1)
     loopConnection=RunService.Heartbeat:Connect(function(dt)
+        if not playing then return end
         if not isPaused then
-            local step=(RECORD_FPS*dt*sc)/PLAYBACK_SPEED
-            local idx=math.floor(currentFrame)
-            if idx<=#frames then
-                applyFrame(idx)
-                setAnimSpeed(1)
-                currentFrame=currentFrame+step
-            else
-                playing=false
-                setAnimSpeed(1)
-                PlaybackBtn.Text="PLAYBACK"
-                if loopConnection then loopConnection:Disconnect() end
+            local speed=math.clamp(PLAYBACK_SPEED,0.05,10)
+            playbackAccumulator=playbackAccumulator+math.min(dt,0.25)*speed
+            local advanced=0
+            while currentFrame<#frames and advanced<240 do
+                local nextFrame=currentFrame+1
+                local duration=frames[nextFrame].dt or (1/RECORD_FPS)
+                if not isFiniteNumber(duration) or duration<=0 or duration>1 then duration=1/RECORD_FPS end
+                if playbackAccumulator<duration then break end
+                playbackAccumulator=playbackAccumulator-duration
+                currentFrame=nextFrame
+                applyFrame(currentFrame)
+                advanced=advanced+1
             end
+            setAnimSpeed(1)
+            if currentFrame>=#frames then stopPlayback() end
         end
     end)
 end
@@ -1867,10 +2103,14 @@ RecBtn.MouseButton1Click:Connect(function()
     if playing then return end
     if not recording then
         runCountdown(function()
+            if recording or playing then return end
             recording=true
             sessionWasSlowRecorded=true
-            frames={}
+            table.clear(tickUndoStack)
+            table.clear(tickRedoStack)
+            table.clear(frames)
             currentFrame=1
+            refreshPartButtons()
             updateFrameCounter()
             RecBtn.Text="STOP REC"
             forceUnpause()
@@ -1881,17 +2121,12 @@ RecBtn.MouseButton1Click:Connect(function()
         recording=false
         RecBtn.Text="RECORD"
         applySlowmoPhysics(false)
-        if loopConnection then loopConnection:Disconnect() end
+        if loopConnection then loopConnection:Disconnect() loopConnection=nil end
     end
 end)
 
 ResumeBtn.MouseButton1Click:Connect(function()
-    if playing then
-        playing=false
-        if loopConnection then loopConnection:Disconnect() end
-        setAnimSpeed(1)
-        PlaybackBtn.Text="PLAYBACK"
-    end
+    if playing then stopPlayback() end
     if not recording then
         recording=true
         sessionWasSlowRecorded=true
@@ -1904,17 +2139,14 @@ ResumeBtn.MouseButton1Click:Connect(function()
         recording=false
         ResumeBtn.Text="RESUME"
         applySlowmoPhysics(false)
-        if loopConnection then loopConnection:Disconnect() end
+        if loopConnection then loopConnection:Disconnect() loopConnection=nil end
     end
 end)
 
 PlaybackBtn.MouseButton1Click:Connect(function()
     if recording or #frames==0 then return end
     if playing then
-        playing=false
-        setAnimSpeed(1)
-        PlaybackBtn.Text="PLAYBACK"
-        if loopConnection then loopConnection:Disconnect() end
+        stopPlayback()
     else
         startPlaybackLoop()
     end
@@ -1922,8 +2154,12 @@ end)
 
 ClearBtn.MouseButton1Click:Connect(function()
     if recording or playing then return end
-    frames={}
+    table.clear(frames)
+    refreshPartButtons()
+    table.clear(tickUndoStack)
+    table.clear(tickRedoStack)
     currentFrame=1
+    playbackAccumulator=0
     updateFrameCounter()
     if refreshTickEditor then refreshTickEditor(1) end
 end)
@@ -2241,7 +2477,7 @@ local function renderTrajectory()
     end
 end
 
--- ===== MAIN LOOP =====
+-- ===== MAIN LOOP (THROTTLED DIAGNOSTICS + SAFE RAYCASTS) =====
 local prevVel=Vector3.zero
 local prevPos=nil
 local airStartTime=nil
@@ -2261,10 +2497,13 @@ RunService.Heartbeat:Connect(function(dt)
     local hrp=ch and ch:FindFirstChild("HumanoidRootPart")
     local h=ch and ch:FindFirstChildOfClass("Humanoid")
     local cam=workspace.CurrentCamera
-    if TRAJECTORY_ENABLED and os.clock()-lastTrajUpdate>0.04 then
-        lastTrajUpdate=os.clock()
+    local now=os.clock()
+    if TRAJECTORY_ENABLED and now-lastTrajUpdate>0.12 then
+        lastTrajUpdate=now
         renderTrajectory()
     end
+    if now-lastDebugUpdate>=0.10 then
+    lastDebugUpdate=now
     dbgFrameTime.Text="Frame Time: "..string.format("%.6f",dt)
     if hrp then
         dbgRootPos.Text="Root Position: "..fmtVec(hrp.Position)
@@ -2284,6 +2523,7 @@ RunService.Heartbeat:Connect(function(dt)
         dbgCamRot.Text=string.format("Camera Rotation: %s,%s,%s",fmt(math.deg(cx)),fmt(math.deg(cy)),fmt(math.deg(cz)))
         dbgZoom.Text="Zoom: "..string.format("%.3f",(cam.CFrame.Position-hrp.Position).Magnitude)
     end
+    end -- debug UI throttle
     if not (hrp and h) then return end
     local vel=hrp.AssemblyLinearVelocity
     local pos=hrp.Position
@@ -2304,7 +2544,8 @@ RunService.Heartbeat:Connect(function(dt)
         lastFlingTime=os.clock()
         pushEvent(string.format("FLING %.0f",vel.Magnitude),Color3.fromRGB(255,100,100))
     end
-    if delta>VEL_SPIKE_TH then
+    if delta>VEL_SPIKE_TH and (now-lastVelSpikeTime)>0.25 then
+        lastVelSpikeTime=now
         pushEvent(string.format("VEL SPIKE +%.0f",delta),Color3.fromRGB(255,200,120))
     end
     local upRay=raycast(pos,Vector3.new(0,4,0),ignore)
@@ -2338,8 +2579,8 @@ RunService.Heartbeat:Connect(function(dt)
     local strafeDot=0
     if horiz>0.5 then
         local moveDir=Vector3.new(vel.X,0,vel.Z).Unit
-        local camLook=Vector3.new(cam.CFrame.LookVector.X,0,cam.CFrame.LookVector.Z).Unit
-        strafeDot=moveDir:Dot(camLook)
+        local look=Vector3.new(cam and cam.CFrame.LookVector.X or 0,0,cam and cam.CFrame.LookVector.Z or 0)
+        if look.Magnitude>0.001 then strafeDot=moveDir:Dot(look.Unit) end
     end
     mvStrafe.Text=string.format("Strafe: %.2f",strafeDot)
     if h.FloorMaterial==Enum.Material.Air and horiz>5 then
@@ -2363,7 +2604,11 @@ RunService.Heartbeat:Connect(function(dt)
         mvSlide.Text="Slide: -"
     end
     if h.FloorMaterial==Enum.Material.Air and vel.Y<0 then
-        local timeToGround=-pos.Y/math.min(vel.Y,-0.1)
+        local groundHit=raycast(pos,Vector3.new(0,-500,0),ignore)
+        local drop=groundHit and math.max(0,pos.Y-groundHit.Position.Y) or 0
+        local gravity=math.max(workspace.Gravity,1)
+        local discriminant=vel.Y*vel.Y+2*gravity*drop
+        local timeToGround=(vel.Y+math.sqrt(discriminant))/gravity
         mvJumpWin.Text=string.format("Jump Win: %.2fs",math.max(timeToGround,0))
     else
         mvJumpWin.Text="Jump Win: -"
@@ -2372,4 +2617,4 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 updateFrameCounter()
-print("[TAS Recorder v21-FIX] loaded.")
+print("[TAS Recorder v24] loaded.")
