@@ -1,4 +1,4 @@
---[[ TAS RECORDER v21-FIX ]]
+--[[ TAS RECORDER v23 - V21 BASE + THREE PARTS + PART MANAGEMENT + HAPPATAS SETTINGS ]] 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local PathfindingService = game:GetService("PathfindingService")
@@ -67,12 +67,33 @@ local playing=false
 local isPaused=false
 local collapsed=false
 local frames={}
+-- Three independent recording sections. Frame data remains in the legacy flat
+-- array so existing playback, editing and .tas files stay compatible.
+local PART_COUNT=3
+local partDurations={120,120,120}
+local partSegments={}
+local selectedPart=1
+local activePartStart=0
+local activePartStartedAt=0
+local partTimerLabel=nil
 local currentFrame=1
 local loopConnection=nil
 local steppingBack=false
 local steppingForward=false
 local sessionWasSlowRecorded=true
 local lastTrajUpdate=0
+
+-- HappaTAS-style playback and test settings (all disabled by default).
+local interpolationEnabled=false
+local cameraLockOnPause=false
+local cameraLockOnTest=false
+local reloadOnTest=false
+local statsEnabled=true
+local statsTextSize=11
+local cameraWasLocked=false
+local savedCameraType=nil
+local savedCameraSubject=nil
+local savedCameraCFrame=nil
 
 local function disableAutoJump(char)
     local h=char:WaitForChild("Humanoid",5)
@@ -444,6 +465,44 @@ PlaybackSpeedBox.FocusLost:Connect(function()
     if v and v>0 and v<=5 then PLAYBACK_SPEED=v else PlaybackSpeedBox.Text=tostring(PLAYBACK_SPEED) end
 end)
 
+-- ===== THREE-PART RECORDER =====
+makeLabel(LeftScroll,"THREE PART RECORDING",C_TEXT,15,10)
+local partRow=makeRow(LeftScroll,26)
+local PartButtons={}
+for i=1,3 do
+    local b=makeRowBtn(partRow,"PART "..i,1/3,C_ELEM)
+    PartButtons[i]=b
+    b.MouseButton1Click:Connect(function()
+        if recording then return end
+        selectedPart=i
+        for j=1,3 do
+            PartButtons[j].BackgroundColor3=(j==selectedPart) and C_ELEM_H or C_ELEM
+        end
+        if partTimerLabel then partTimerLabel.Text="SELECTED PART "..selectedPart.."  |  "..partDurations[selectedPart].."s" end
+    end)
+end
+local durationRow=makeRow(LeftScroll,24)
+local DurationBoxes={}
+for i=1,3 do
+    local box=makeTextBox(durationRow,"P"..i.." SEC","120")
+    box.Size=UDim2.new(1/3,-4,1,0)
+    DurationBoxes[i]=box
+    box.FocusLost:Connect(function()
+        local v=tonumber(box.Text)
+        if v and v>=1 and v<=3600 then
+            partDurations[i]=math.floor(v)
+            box.Text=tostring(partDurations[i])
+            if selectedPart==i and partTimerLabel and not recording then
+                partTimerLabel.Text="SELECTED PART "..selectedPart.."  |  "..partDurations[selectedPart].."s"
+            end
+        else
+            box.Text=tostring(partDurations[i])
+        end
+    end)
+end
+partTimerLabel=makeLabel(LeftScroll,"SELECTED PART 1  |  120s",C_TEXT,13,8)
+for j=1,3 do PartButtons[j].BackgroundColor3=(j==selectedPart) and C_ELEM_H or C_ELEM end
+
 local recRow=makeRow(LeftScroll,28)
 local RecBtn=makeRowBtn(recRow,"RECORD",0.5,C_ELEM)
 local PlaybackBtn=makeRowBtn(recRow,"PLAYBACK",0.5,C_ELEM)
@@ -453,7 +512,49 @@ local ResumeBtn=makeRowBtn(pauseRow,"RESUME",0.5,C_ELEM)
 local stepRow=makeRow(LeftScroll,24)
 local StepBackBtn=makeRowBtn(stepRow,"<< STEP",0.5,C_ELEM)
 local StepForwardBtn=makeRowBtn(stepRow,"STEP >>",0.5,C_ELEM)
-local ClearBtn=makeBtn(LeftScroll,"CLEAR",22,C_ELEM)
+local ClearBtn=makeBtn(LeftScroll,"CLEAR / DELETE TAS",22,C_ELEM)
+local ClearPartBtn=makeBtn(LeftScroll,"CLEAR SELECTED PART ONLY",22,C_ELEM)
+
+-- ===== PLAYBACK / TEST SETTINGS =====
+makeLabel(LeftScroll,"PLAYBACK SETTINGS",C_TEXT,15,10)
+local function addSettingButton(label,initial,callback)
+    local b=makeBtn(LeftScroll,label..(initial and ": ON" or ": OFF"),22,C_ELEM)
+    b.MouseButton1Click:Connect(function()
+        local value=callback()
+        b.Text=label..(value and ": ON" or ": OFF")
+        b.BackgroundColor3=value and C_ELEM_H or C_ELEM
+    end)
+    return b
+end
+local InterpolationBtn=addSettingButton("INTERPOLATION",interpolationEnabled,function()
+    interpolationEnabled=not interpolationEnabled; return interpolationEnabled
+end)
+local CameraPauseBtn=addSettingButton("CAMERA LOCK ON PAUSE",cameraLockOnPause,function()
+    cameraLockOnPause=not cameraLockOnPause; return cameraLockOnPause
+end)
+local CameraTestBtn=addSettingButton("CAMERA LOCK ON TEST",cameraLockOnTest,function()
+    cameraLockOnTest=not cameraLockOnTest; return cameraLockOnTest
+end)
+local ReloadTestBtn=addSettingButton("RELOAD ON TEST",reloadOnTest,function()
+    reloadOnTest=not reloadOnTest; return reloadOnTest
+end)
+local StatsBtn=addSettingButton("SHOW STATISTICS",statsEnabled,function()
+    statsEnabled=not statsEnabled; return statsEnabled
+end)
+makeLabel(LeftScroll,"STATISTICS TEXT SIZE (8-24)",C_TEXT,12,6)
+local StatsSizeBox=makeTextBox(LeftScroll,"11",tostring(statsTextSize))
+StatsSizeBox.FocusLost:Connect(function()
+    local n=tonumber(StatsSizeBox.Text)
+    if n and n>=8 and n<=24 then statsTextSize=math.floor(n); StatsSizeBox.Text=tostring(statsTextSize)
+    else StatsSizeBox.Text=tostring(statsTextSize) end
+end)
+local TestBtn=makeBtn(LeftScroll,"TEST PLAYBACK",24,C_ELEM_H)
+local frameToolsRow=makeRow(LeftScroll,24)
+local OneBackBtn=makeRowBtn(frameToolsRow,"-1 FRAME",0.34,C_ELEM)
+local OneForwardBtn=makeRowBtn(frameToolsRow,"+1 FRAME",0.33,C_ELEM)
+local UnlockFrameBtn=makeRowBtn(frameToolsRow,"UNLOCK",0.33,C_ELEM)
+local CameraLookBtn=makeBtn(LeftScroll,"LOOK AROUND / UNLOCK CAMERA",22,C_ELEM)
+local OptimizeBtn=makeBtn(LeftScroll,"OPTIMIZE TAS",22,C_ELEM)
 
 makeLabel(LeftScroll,"FILES ("..FOLDER..")",C_TEXT,14,10)
 local SaveNameBox=makeTextBox(LeftScroll,"имя...")
@@ -551,6 +652,14 @@ local function refreshFileList()
                 local ok,data=pcall(HttpService.JSONDecode,HttpService,raw)
                 if not ok or not data then return end
                 frames={}
+                partSegments={}
+                if type(data.partDurations)=="table" then
+                    for i=1,3 do
+                        local v=tonumber(data.partDurations[i])
+                        if v and v>=1 and v<=3600 then partDurations[i]=math.floor(v) DurationBoxes[i].Text=tostring(partDurations[i]) end
+                    end
+                end
+                if type(data.partSegments)=="table" then partSegments=data.partSegments end
                 sessionWasSlowRecorded=data.wasSlow~=nil and data.wasSlow or true
                 if data.slowScale then SLOW_SCALE=data.slowScale end
                 local list=data.framesData or data
@@ -564,6 +673,7 @@ local function refreshFileList()
                     end)
                 end
                 currentFrame=1
+                if #frames>0 and next(partSegments)==nil then partSegments[1]={startFrame=1,endFrame=#frames,duration=120} end
                 updateFrameCounter()
                 SaveNameBox.Text=display
                 RecordSpeedBox.Text=tostring(SLOW_SCALE)
@@ -588,7 +698,7 @@ SaveBtn.MouseButton1Click:Connect(function()
     if name=="" then name="run_"..os.time() end
     name=name:gsub("[^%w_%-]","_")
     local path=FOLDER.."/"..name..".tas"
-    local export={wasSlow=sessionWasSlowRecorded,slowScale=SLOW_SCALE,framesData={}}
+    local export={wasSlow=sessionWasSlowRecorded,slowScale=SLOW_SCALE,partDurations=partDurations,partSegments=partSegments,framesData={}}
     for _,f in ipairs(frames) do
         table.insert(export.framesData,{
             cf={f.cframe:GetComponents()},
@@ -809,6 +919,15 @@ local dbgAngVel=makeDbg("Angular Velocity")
 local dbgCamRot=makeDbg("Camera Rotation")
 local dbgHumState=makeDbg("Humanoid State")
 local dbgZoom=makeDbg("Zoom")
+DbgBox.Visible=statsEnabled
+local function applyStatsStyle()
+    for _,obj in ipairs(DbgBox:GetChildren()) do
+        if obj:IsA("TextLabel") then obj.TextSize=statsTextSize end
+    end
+end
+applyStatsStyle()
+StatsSizeBox.FocusLost:Connect(applyStatsStyle)
+StatsBtn.MouseButton1Click:Connect(function() DbgBox.Visible=statsEnabled end)
 local function fmt(n) return string.format("%.3f",n) end
 local function fmtVec(v) return string.format("%s,%s,%s",fmt(v.X),fmt(v.Y),fmt(v.Z)) end
 
@@ -1554,6 +1673,39 @@ local function applyFrame(idx)
     end
     updateFrameCounter()
 end
+local function applyInterpolatedFrame(position)
+    if #frames==0 then return end
+    local lo=math.clamp(math.floor(position),1,#frames)
+    local hi=math.clamp(lo+1,1,#frames)
+    local alpha=math.clamp(position-lo,0,1)
+    if hi==lo or alpha<=0 then applyFrame(lo); return end
+    local a,b=frames[lo],frames[hi]
+    local ch=LocalPlayer.Character
+    local hrp=ch and ch:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    hrp.CFrame=a.cframe:Lerp(b.cframe,alpha)
+    hrp.AssemblyLinearVelocity=a.velocity:Lerp(b.velocity,alpha)
+    hrp.AssemblyAngularVelocity=a.rotVelocity:Lerp(b.rotVelocity,alpha)
+    currentFrame=position
+    updateFrameCounter()
+end
+local function setCameraLocked(enabled)
+    local cam=workspace.CurrentCamera
+    if not cam then return end
+    if enabled and not cameraWasLocked then
+        cameraWasLocked=true
+        savedCameraType=cam.CameraType
+        savedCameraSubject=cam.CameraSubject
+        savedCameraCFrame=cam.CFrame
+        cam.CameraType=Enum.CameraType.Scriptable
+    elseif not enabled and cameraWasLocked then
+        cameraWasLocked=false
+        cam.CameraType=savedCameraType or Enum.CameraType.Custom
+        if savedCameraSubject then cam.CameraSubject=savedCameraSubject end
+        if savedCameraCFrame then cam.CFrame=savedCameraCFrame end
+        savedCameraType=nil; savedCameraSubject=nil; savedCameraCFrame=nil
+    end
+end
 local function forceUnpause()
     isPaused=false
     PauseBtn.Text="PAUSE"
@@ -1579,10 +1731,37 @@ local function truncateFutureFrames()
         end
     end
 end
+local function finishCurrentPart(autoFinished)
+    if not recording then return end
+    recording=false
+    local last=#frames
+    if last>=activePartStart then
+        partSegments[selectedPart]={startFrame=activePartStart,endFrame=last,duration=partDurations[selectedPart]}
+    end
+    RecBtn.Text="RECORD"
+    ResumeBtn.Text="RESUME"
+    applySlowmoPhysics(false)
+    if loopConnection then loopConnection:Disconnect() loopConnection=nil end
+    activePartStartedAt=0
+    if partTimerLabel then
+        partTimerLabel.Text=(autoFinished and "PART "..selectedPart.." COMPLETE" or "PART "..selectedPart.." STOPPED")
+    end
+    updateFrameCounter()
+end
 local function startRecordingLoop()
     if loopConnection then loopConnection:Disconnect() end
+    if activePartStartedAt==0 then activePartStartedAt=os.clock() end
     loopConnection=RunService.Heartbeat:Connect(function()
         if not isPaused and recording then
+            local elapsed=os.clock()-activePartStartedAt
+            local remaining=math.max(0,partDurations[selectedPart]-elapsed)
+            if partTimerLabel then
+                partTimerLabel.Text=string.format("PART %d  |  %.1fs LEFT",selectedPart,remaining)
+            end
+            if elapsed>=partDurations[selectedPart] then
+                finishCurrentPart(true)
+                return
+            end
             local ch=LocalPlayer.Character
             if ch and ch:FindFirstChild("HumanoidRootPart") then
                 local hrp=ch.HumanoidRootPart
@@ -1611,12 +1790,13 @@ local function startPlaybackLoop()
             local step=(RECORD_FPS*dt*sc)/PLAYBACK_SPEED
             local idx=math.floor(currentFrame)
             if idx<=#frames then
-                applyFrame(idx)
+                if interpolationEnabled then applyInterpolatedFrame(currentFrame) else applyFrame(idx) end
                 setAnimSpeed(1)
                 currentFrame=currentFrame+step
             else
                 playing=false
                 setAnimSpeed(1)
+                setCameraLocked(false)
                 PlaybackBtn.Text="PLAYBACK"
                 if loopConnection then loopConnection:Disconnect() end
             end
@@ -1633,9 +1813,11 @@ PauseBtn.MouseButton1Click:Connect(function()
     if isPaused then
         PauseBtn.Text="UNPAUSE"
         if h then h.Anchored=true end
+        if cameraLockOnPause then setCameraLocked(true) end
     else
         PauseBtn.Text="PAUSE"
         if h then h.Anchored=false end
+        setCameraLocked(false)
         if recording then
             truncateFutureFrames()
             applySlowmoPhysics(true)
@@ -1684,25 +1866,68 @@ StepForwardBtn.InputEnded:Connect(function(input)
     end
 end)
 
+-- Return to the exact final position of the nearest completed earlier part.
+-- This is applied after the countdown so the player starts recording from the checkpoint.
+local function restorePreviousPartEnd()
+    local targetFrame=nil
+    local sourcePart=nil
+    for part=selectedPart-1,1,-1 do
+        local seg=partSegments[part]
+        if seg and type(seg.endFrame)=="number" then
+            local frame=frames[math.floor(seg.endFrame)]
+            if frame and typeof(frame.cframe)=="CFrame" then
+                targetFrame=frame
+                sourcePart=part
+                break
+            end
+        end
+    end
+    if not targetFrame then return false end
+
+    local ch=LocalPlayer.Character
+    local root=ch and ch:FindFirstChild("HumanoidRootPart")
+    if not root then return false end
+    root.CFrame=targetFrame.cframe
+    root.AssemblyLinearVelocity=Vector3.zero
+    root.AssemblyAngularVelocity=Vector3.zero
+    if partTimerLabel then
+        partTimerLabel.Text="STARTING PART "..selectedPart.." FROM PART "..sourcePart.." END"
+    end
+    return true
+end
+
 RecBtn.MouseButton1Click:Connect(function()
     if playing then return end
     if not recording then
+        -- Re-recording a part replaces it and every later part, even when
+        -- the selected part was empty but a later part already existed.
+        local cut=nil
+        for i=selectedPart,PART_COUNT do
+            local seg=partSegments[i]
+            if seg and (not cut or seg.startFrame<cut) then cut=seg.startFrame end
+        end
+        if cut then
+            for i=#frames,cut,-1 do table.remove(frames,i) end
+            for i=selectedPart,PART_COUNT do partSegments[i]=nil end
+        end
         runCountdown(function()
+            -- For part 2/3, restore the previous completed part's endpoint
+            -- automatically; no manual repositioning is needed.
+            restorePreviousPartEnd()
             recording=true
             sessionWasSlowRecorded=true
-            frames={}
-            currentFrame=1
+            activePartStart=#frames+1
+            activePartStartedAt=os.clock()
+            currentFrame=#frames+1
             updateFrameCounter()
-            RecBtn.Text="STOP REC"
+            RecBtn.Text="STOP PART "..selectedPart
             forceUnpause()
             applySlowmoPhysics(true)
             startRecordingLoop()
         end)
     else
-        recording=false
-        RecBtn.Text="RECORD"
-        applySlowmoPhysics(false)
-        if loopConnection then loopConnection:Disconnect() end
+        finishCurrentPart(false)
+        activePartStartedAt=0
     end
 end)
 
@@ -1717,15 +1942,16 @@ ResumeBtn.MouseButton1Click:Connect(function()
         recording=true
         sessionWasSlowRecorded=true
         truncateFutureFrames()
+        if activePartStart==0 then activePartStart=math.max(1,currentFrame) end
+        if activePartStartedAt==0 then activePartStartedAt=os.clock() end
         ResumeBtn.Text="RESUMING..."
         forceUnpause()
         applySlowmoPhysics(true)
         startRecordingLoop()
     else
-        recording=false
+        finishCurrentPart(false)
+        activePartStartedAt=0
         ResumeBtn.Text="RESUME"
-        applySlowmoPhysics(false)
-        if loopConnection then loopConnection:Disconnect() end
     end
 end)
 
@@ -1734,6 +1960,7 @@ PlaybackBtn.MouseButton1Click:Connect(function()
     if playing then
         playing=false
         setAnimSpeed(1)
+        setCameraLocked(false)
         PlaybackBtn.Text="PLAYBACK"
         if loopConnection then loopConnection:Disconnect() end
     else
@@ -1744,8 +1971,116 @@ end)
 ClearBtn.MouseButton1Click:Connect(function()
     if recording or playing then return end
     frames={}
+    partSegments={}
+    activePartStart=0
+    activePartStartedAt=0
     currentFrame=1
+    if partTimerLabel then partTimerLabel.Text="SELECTED PART "..selectedPart.."  |  "..partDurations[selectedPart].."s" end
     updateFrameCounter()
+end)
+
+-- Remove only the selected segment and shift later frame ranges safely.
+ClearPartBtn.MouseButton1Click:Connect(function()
+    if recording or playing then return end
+    local seg=partSegments[selectedPart]
+    if not seg or type(seg.startFrame)~="number" or type(seg.endFrame)~="number" then
+        if partTimerLabel then partTimerLabel.Text="PART "..selectedPart.." IS EMPTY" end
+        return
+    end
+    local first=math.clamp(math.floor(seg.startFrame),1,#frames)
+    local last=math.clamp(math.floor(seg.endFrame),first,#frames)
+    local removed=last-first+1
+    for i=last,first,-1 do table.remove(frames,i) end
+    partSegments[selectedPart]=nil
+    for part=1,PART_COUNT do
+        local other=partSegments[part]
+        if other then
+            if other.startFrame>last then
+                other.startFrame=other.startFrame-removed
+                other.endFrame=other.endFrame-removed
+            elseif other.endFrame>=first then
+                -- Overlapping or partially intersecting ranges are discarded
+                -- rather than retaining invalid frame references.
+                partSegments[part]=nil
+            end
+        end
+    end
+    currentFrame=math.clamp(currentFrame,1,math.max(1,#frames))
+    if #frames==0 then currentFrame=1 end
+    updateFrameCounter()
+    if partTimerLabel then partTimerLabel.Text="PART "..selectedPart.." CLEARED ("..removed.." FRAMES)" end
+end)
+
+OneBackBtn.MouseButton1Click:Connect(function()
+    if recording or playing or #frames==0 then return end
+    forcePause(); currentFrame=math.max(1,math.floor(currentFrame)-1); applyFrame(currentFrame)
+end)
+OneForwardBtn.MouseButton1Click:Connect(function()
+    if recording or playing or #frames==0 then return end
+    forcePause(); currentFrame=math.min(#frames,math.floor(currentFrame)+1); applyFrame(currentFrame)
+end)
+UnlockFrameBtn.MouseButton1Click:Connect(function()
+    local ch=LocalPlayer.Character
+    local root=ch and ch:FindFirstChild("HumanoidRootPart")
+    if root then root.Anchored=false end
+    isPaused=false; PauseBtn.Text="PAUSE"; setCameraLocked(false)
+end)
+CameraLookBtn.MouseButton1Click:Connect(function()
+    setCameraLocked(not cameraWasLocked)
+    CameraLookBtn.Text=cameraWasLocked and "CAMERA LOCKED" or "LOOK AROUND / UNLOCK CAMERA"
+end)
+OptimizeBtn.MouseButton1Click:Connect(function()
+    if recording or playing or #frames<3 then return end
+    local compact={}
+    local oldToNew={}
+    for i,f in ipairs(frames) do
+        local prev=compact[#compact]
+        local keep=true
+        if prev then
+            local posDelta=(f.cframe.Position-prev.cframe.Position).Magnitude
+            local velDelta=(f.velocity-prev.velocity).Magnitude
+            local lookDelta=(f.cframe.LookVector-prev.cframe.LookVector).Magnitude
+            if posDelta<0.0005 and velDelta<0.0005 and lookDelta<0.0005 and i<#frames then keep=false end
+        end
+        if keep then compact[#compact+1]=f end
+        oldToNew[i]=#compact
+    end
+    if #compact<#frames then
+        for _,seg in pairs(partSegments) do
+            if seg.startFrame and seg.endFrame then
+                seg.startFrame=math.max(1,oldToNew[seg.startFrame] or seg.startFrame)
+                seg.endFrame=math.max(seg.startFrame,oldToNew[seg.endFrame] or seg.endFrame)
+            end
+        end
+        frames=compact; currentFrame=math.clamp(currentFrame,1,#frames); updateFrameCounter()
+        OptimizeBtn.Text="OPTIMIZED: "..(#compact)
+        task.delay(1.5,function() if OptimizeBtn and OptimizeBtn.Parent then OptimizeBtn.Text="OPTIMIZE TAS" end end)
+    else
+        OptimizeBtn.Text="ALREADY OPTIMAL"
+        task.delay(1.2,function() if OptimizeBtn and OptimizeBtn.Parent then OptimizeBtn.Text="OPTIMIZE TAS" end end)
+    end
+end)
+TestBtn.MouseButton1Click:Connect(function()
+    if recording or #frames==0 then return end
+    local function runTest()
+        if cameraLockOnTest then setCameraLocked(true) end
+        startPlaybackLoop()
+    end
+    if reloadOnTest then
+        local ok=pcall(function() LocalPlayer:LoadCharacter() end)
+        if ok then
+            task.spawn(function()
+                local char=LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+                char:WaitForChild("HumanoidRootPart",10)
+                task.wait(0.5)
+                runTest()
+            end)
+        else
+            runTest()
+        end
+    else
+        runTest()
+    end
 end)
 
 -- ===== WALLHOP =====
